@@ -207,8 +207,9 @@ def run():
     copy_of_source = {"question_text": src["question_text"],
                       "answers": [{"answer_text": a["answer_text"], "is_correct": bool(a["is_correct"])} for a in source_answers],
                       **labels}
+    # Tacan je treci odgovor, a kod izvora sa samo 2 odgovora poslednji (inace predlog nema tacan odgovor).
     different = {"question_text": "Koliko nogu ima pauk prema ovom potpuno drugačijem probnom pitanju?",
-                 "answers": [{"answer_text": f"{i + 6}", "is_correct": i == 2} for i in range(n)], **labels}
+                 "answers": [{"answer_text": f"{i + 6}", "is_correct": i == min(2, n - 1)} for i in range(n)], **labels}
 
     # --- generisanje (kopija izvora i razlicito pitanje) ---
     code_copy, body_copy = generate(src["id"], copy_of_source, admin)
