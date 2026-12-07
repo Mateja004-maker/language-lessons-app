@@ -1,8 +1,8 @@
 <script setup>
 import PageHeader from '@/components/PageHeader.vue'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getExplanationArtifacts } from '@/services/api'
+import { getExplanationArtifacts, getSubjects } from '@/services/api'
 import { formatDbDate } from '@/services/explanationHelpers'
 
 const router = useRouter()
@@ -18,6 +18,26 @@ const status = ref('predlog')
 const artifacts = ref([])
 const loading = ref(false)
 const error = ref('')
+
+// Filter po predmetu samo na frontendu: lista vec vraca subject_id, a nazivi su iz
+// /api/subjects (ADMIN svi, nastavnik samo svoji). Ruta liste (slepi pregled) se ne menja.
+const subjects = ref([])
+const selectedSubject = ref('')
+
+async function loadSubjects() {
+  try {
+    const { data } = await getSubjects()
+    subjects.value = data
+  } catch (e) {
+    subjects.value = []
+  }
+}
+
+const filteredArtifacts = computed(() =>
+  selectedSubject.value
+    ? artifacts.value.filter((a) => Number(a.subject_id) === Number(selectedSubject.value))
+    : artifacts.value
+)
 
 function modeLabel(artifact) {
   return artifact.mode === 'mode_b' ? 'Režim B' : 'Režim A'
@@ -46,7 +66,10 @@ async function loadArtifacts() {
   }
 }
 
-onMounted(loadArtifacts)
+onMounted(() => {
+  loadArtifacts()
+  loadSubjects()
+})
 </script>
 
 <template>
@@ -80,8 +103,21 @@ onMounted(loadArtifacts)
     </div>
 
     <div v-else>
+      <!-- filter neposredno iznad liste -->
+      <div class="table-toolbar">
+        <h5 class="m-0">{{ STATUSES.find((s) => s.value === status)?.label }}</h5>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <select v-model="selectedSubject" class="form-select" aria-label="Predmet">
+            <option value="">Svi predmeti</option>
+            <option v-for="s in subjects" :key="s.id" :value="s.id">{{ s.name }}</option>
+          </select>
+        </div>
+      </div>
+
+      <div v-if="!filteredArtifacts.length" class="text-muted">Nema objašnjenja za izabrani predmet.</div>
+
       <div
-        v-for="artifact in artifacts"
+        v-for="artifact in filteredArtifacts"
         :key="artifact.id"
         class="card shadow-sm mb-3 artifact-card"
         @click="openArtifact(artifact)"
