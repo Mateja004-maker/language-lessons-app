@@ -214,6 +214,7 @@ python tests/verify_second_rating_explanations.py
 python tests/verify_experiment_runner_explanations.py
 python tests/verify_exam_level.py
 python tests/verify_profile_subjects.py
+python tests/verify_question_edit_lock.py
 ```
 
 Svaki skript na kraju ispisuje zbir (`Ukupno: N, palo: 0` ili `N/N OK`). Ako nešto

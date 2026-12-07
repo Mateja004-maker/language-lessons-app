@@ -2852,10 +2852,63 @@ def add_question_answer(question_id):
         return jsonify({"error": str(e)}), 500
     
 
+QUESTION_LOCKED_ERROR = (
+    "Pitanje je deo eksperimenta (referentni skup ili run u evaluacionoj seriji) "
+    "i ne može da se menja ni briše."
+)
+
+
+def question_edit_denied(question_id):
+    """Provera pre izmene/brisanja pitanja. Vraca None ako je dozvoljeno, inace
+    (telo_odgovora, http_status): 404 nepostojece pitanje, 403 TEACHER bez tog
+    predmeta (predmet pitanja, a za stara pitanja bez subject_id predmet testa),
+    409 pitanje koje je u referentnom skupu ili ulaz nekog run-a u seriji
+    (source_question_id ili input_question_ids generisanja iz skupa) - izmena bi
+    promenila ulaz eksperimenta. Zakljucavanje vazi i za ADMIN-a."""
+    conn = get_db_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("""
+            SELECT eq.id, COALESCE(eq.subject_id, e.subject_id) AS subject_id
+            FROM exam_questions eq
+            LEFT JOIN exams e ON e.id = eq.exam_id
+            WHERE eq.id = %s
+        """, (question_id,))
+        question = cur.fetchone()
+        if not question:
+            return {"error": "Question not found"}, 404
+
+        if get_jwt().get("role") == "TEACHER" and not user_has_subject(
+                int(get_jwt_identity()), question["subject_id"], "TEACHER"):
+            return {"error": "You can change only questions for your assigned subjects"}, 403
+
+        cur.execute("""
+            SELECT
+                EXISTS (SELECT 1 FROM reference_set_questions WHERE question_id = %s) AS in_reference_set,
+                EXISTS (
+                    SELECT 1 FROM ai_generation_runs
+                    WHERE evaluation_batch_id IS NOT NULL
+                      AND (source_question_id = %s
+                           OR JSON_CONTAINS(params_used, %s, '$.input_question_ids'))
+                ) AS in_batch_run
+        """, (question_id, question_id, str(question_id)))
+        lock = cur.fetchone()
+        if lock["in_reference_set"] or lock["in_batch_run"]:
+            return {"error": QUESTION_LOCKED_ERROR}, 409
+        return None
+    finally:
+        cur.close()
+        conn.close()
+
+
 @app.delete("/api/questions/<int:question_id>")#brisanje pitanja
 @role_required(["TEACHER", "ADMIN"])
 def delete_question(question_id):
     try:
+        denied = question_edit_denied(question_id)
+        if denied:
+            return jsonify(denied[0]), denied[1]
+
         conn = get_db_connection()
         cursor = conn.cursor()
 
@@ -2908,6 +2961,10 @@ def update_question(question_id):
         return jsonify({"error": "Question text is required"}), 400
 
     try:
+        denied = question_edit_denied(question_id)
+        if denied:
+            return jsonify(denied[0]), denied[1]
+
         conn = get_db_connection()
         cursor = conn.cursor()
 
@@ -2938,6 +2995,19 @@ def update_answer(answer_id):
         return jsonify({"error": "Answer text is required"}), 400
 
     try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT question_id FROM exam_answers WHERE id = %s", (answer_id,))
+        answer_row = cursor.fetchone()
+        cursor.close()
+        conn.close()
+        if not answer_row:
+            return jsonify({"error": "Answer not found"}), 404
+
+        denied = question_edit_denied(answer_row["question_id"])
+        if denied:
+            return jsonify(denied[0]), denied[1]
+
         conn = get_db_connection()
         cursor = conn.cursor()
 
