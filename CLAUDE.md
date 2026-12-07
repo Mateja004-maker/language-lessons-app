@@ -12,6 +12,7 @@ i `docs/PONAVLJANJE_EKSPERIMENTA_OBJASNJENJA.md` (objašnjenja).
 - Backend: Flask, glavni fajl `backend/app.py` (~5400 linija, bez blueprint podele).
   Pomoćni moduli: `ai_provider.py`, `prompt_templates.py`, `question_validation.py`,
   `generation_failures.py`, `question_similarity.py`, `edit_distance.py`, `agreement.py`,
+  `question_programming.py` (provera programskog zadatka / referentnog odgovora, za uvoz i rutu),
   `explanation_*.py` i `code_executor.py` (Andrejev modul)
 - Baza: MariaDB 10.4 (XAMPP), baza `language_learning`, pristup preko phpMyAdmin-a
   ili `mysql.exe` / `mysqldump.exe`; putanja zavisi od instalacije XAMPP-a (na primer
@@ -124,4 +125,8 @@ i `docs/PONAVLJANJE_EKSPERIMENTA_OBJASNJENJA.md` (objašnjenja).
   `python tools/import_question_set.py <fajl.json>` je probni rad, a upis tek uz `--apply` (prvo backup).
   Idempotentno (isti tekst u predmetu se preskače), a `reference_solution` mora da prođe sve test primere.
   Primer: `backend/tools/question_set_example.json`; uputstvo u `README.md` (odeljak 1).
-  `--apply` nad pravom bazom samo uz potvrdu korisnika.
+  `--apply` nad pravom bazom samo uz potvrdu korisnika. Otvoreno pitanje može imati samo `reference_solution`
+  (referentni odgovor, ne izvršava se).
+- Kroz aplikaciju: `GET/PUT /api/questions/<id>/programming` (nastavnik predmeta / ADMIN, zaključavanja kao
+  izmena pitanja, `dry_run` za proveru bez upisa); MC pitanje ne dobija programska polja (400). Upis zamenjuje
+  `reference_solution` i sve test primere; menja ulaz Režima A/B, zato je pitanje iz eksperimenta zaključano (409).

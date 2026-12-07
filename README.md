@@ -81,8 +81,10 @@ nastavnik dodaje, menja i briše samo lekcije predmeta koje predaje.
 
 ### Uvoz skupa pitanja iz JSON fajla
 
-Programska pitanja (`reference_solution` i test primeri) ne mogu da se unesu kroz aplikaciju,
-pa se ceo skup pitanja može uvesti alatom (iz `backend/`):
+Pojedinačno programsko pitanje (referentno rešenje i test primeri) ili referentni odgovor
+otvorenog pitanja unosi se u aplikaciji: Predmeti → oblast → **Izmeni** kod pitanja bez ponuđenih
+odgovora (dugme "Proveri rešenje" pokreće primere bez upisa). Ceo skup pitanja može da se uveze
+alatom (iz `backend/`):
 
 ```bash
 python tools/import_question_set.py tools/question_set_example.json          # probni rad, ništa ne upisuje
@@ -92,7 +94,8 @@ python tools/import_question_set.py tools/question_set_example.json --apply  # u
 Fajl sadrži predmet (`name`, `code`), oblasti, pitanja i, opciono, referentni skup (ime i
 `key` vrednosti pitanja). Pitanje ima oblast, tekst, `difficulty` (`lako`/`srednje`/`tesko`),
 opciono `bloom_level` i `points`. Uz to ima ili `answers` sa `is_correct` (MC), ili
-`reference_solution` sa `test_cases` (programsko), ili samo tekst (otvoreno). Primer je
+`reference_solution` sa `test_cases` (programsko), ili samo tekst (otvoreno), uz opcioni
+`reference_solution` bez `test_cases` (referentni odgovor, ne izvršava se). Primer je
 `backend/tools/question_set_example.json`.
 
 - Predmet (po kodu) i oblasti (po imenu) se prave ako ne postoje. Pitanja idu u banku
@@ -185,6 +188,7 @@ python tests/test_question_similarity.py
 python tests/test_generation_failures.py
 python tests/test_agreement.py
 python tests/test_analyze_experiment.py
+python tests/test_question_programming.py
 ```
 
 **Integracioni testovi** (`verify_*`) rade nad bazom iz `.env` (osim `verify_ai_provider_retry`,
@@ -221,6 +225,7 @@ python tests/verify_question_edit_lock.py
 python tests/verify_question_stats.py
 python tests/verify_exam_timer.py
 python tests/verify_correct_answers.py
+python tests/verify_programming_question.py
 ```
 
 Svaki skript na kraju ispisuje zbir (`Ukupno: N, palo: 0` ili `N/N OK`). Ako nešto

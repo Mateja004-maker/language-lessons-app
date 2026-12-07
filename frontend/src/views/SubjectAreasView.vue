@@ -11,6 +11,8 @@ import {
   getQuestionAnswers,
   updateQuestion,
   deleteQuestion,
+  getQuestionProgramming,
+  saveQuestionProgramming,
   generateSimilarQuestion,
   generateExplanation,
   getEvaluationBatches,
@@ -166,9 +168,93 @@ async function toggleArea(area) {
 }
 
 function questionTypeLabel(question) {
-  return question.answer_count > 0
-    ? `MC (${question.answer_count} odgovora)`
-    : 'Otvoreno pitanje'
+  if (question.answer_count > 0) return `MC (${question.answer_count} odgovora)`
+  if (question.test_case_count > 0) return `Programski zadatak (${question.test_case_count} primera)`
+  if (question.has_reference_solution) return 'Otvoreno + referentni odgovor'
+  return 'Otvoreno pitanje'
+}
+
+// ---- Programski zadatak / referentni odgovor (samo pitanja bez ponudjenih odgovora) ----
+// Sa primerima: referentno resenje je Python program koji mora da prodje sve primere.
+// Bez primera: referentni odgovor (tekst ili kod) koji se ne izvrsava.
+const prog = reactive({
+  enabled: false,
+  loading: false,
+  locked: false,
+  reference: '',
+  cases: [],
+  original: '',
+  checking: false,
+  check: null,
+  error: ''
+})
+
+function programmingPayload() {
+  const cases = prog.cases
+    .filter((c) => c.input.trim() || c.expected.trim())
+    .map((c) => ({ input_data: c.input, expected_output: c.expected }))
+  return { reference_solution: prog.reference, test_cases: cases.length ? cases : null }
+}
+
+const programmingDirty = computed(() => prog.enabled && JSON.stringify(programmingPayload()) !== prog.original)
+
+function resetProgramming() {
+  Object.assign(prog, {
+    enabled: false, loading: false, locked: false, reference: '', cases: [],
+    original: '', checking: false, check: null, error: ''
+  })
+}
+
+async function loadProgramming(questionId) {
+  prog.enabled = true
+  prog.loading = true
+  try {
+    const { data } = await getQuestionProgramming(questionId)
+    prog.locked = data.locked
+    prog.reference = data.reference_solution || ''
+    prog.cases = data.test_cases.map((c) => ({ input: c.input_data, expected: c.expected_output }))
+    prog.original = JSON.stringify(programmingPayload())
+  } catch (e) {
+    prog.enabled = false
+    prog.error = e?.response?.data?.error || 'Ne mogu da učitam programski deo pitanja.'
+  } finally {
+    prog.loading = false
+  }
+}
+
+function addCaseRow() {
+  prog.cases.push({ input: '', expected: '' })
+  prog.check = null
+}
+
+function removeCaseRow(index) {
+  prog.cases.splice(index, 1)
+  prog.check = null
+}
+
+function caseResultText(r) {
+  if (r.passed) return `Primer ${r.order_no + 1}: prošao`
+  const got = r.actual_output === null || r.actual_output === undefined ? 'nema izlaza' : `"${r.actual_output}"`
+  return `Primer ${r.order_no + 1}: očekivano "${r.expected_output}", dobijeno ${got}` + (r.error ? ` (${r.error})` : '')
+}
+
+async function checkSolution() {
+  prog.error = ''
+  prog.check = null
+  const payload = programmingPayload()
+  if (!payload.test_cases) {
+    prog.error = 'Dodaj bar jedan primer (ulaz i očekivani izlaz) da bi rešenje moglo da se proveri.'
+    return
+  }
+  prog.checking = true
+  try {
+    const { data } = await saveQuestionProgramming(editQuestionId.value, { ...payload, dry_run: true })
+    prog.check = data
+  } catch (e) {
+    prog.error = e?.response?.data?.error || 'Provera rešenja nije uspela.'
+  } finally {
+    prog.checking = false
+  }
 }
 
 function openQuestionModal(area) {
@@ -255,7 +341,12 @@ async function openEditModal(area, question) {
   editQuestionPoints.value = question.points
   editModalError.value = ''
   editExistingAnswers.value = []
+  resetProgramming()
   showEditModal.value = true
+
+  if (question.answer_count === 0) {
+    await loadProgramming(question.id)
+  }
 
   if (question.answer_count > 0) {
     editAnswersLoading.value = true
@@ -284,6 +375,19 @@ async function submitEditQuestion() {
 
   savingEdit.value = true
   try {
+    // Prvo programski deo: ako resenje ne prodje primere, nista se ne cuva.
+    if (programmingDirty.value) {
+      prog.check = null
+      try {
+        const { data } = await saveQuestionProgramming(editQuestionId.value, programmingPayload())
+        prog.check = data.results?.length ? data : null
+        prog.original = JSON.stringify(programmingPayload())
+      } catch (e) {
+        if (e?.response?.data?.results) prog.check = e.response.data
+        throw e
+      }
+    }
+
     await updateQuestion(editQuestionId.value, {
       question_text: editQuestionText.value.trim(),
       points: editQuestionPoints.value
@@ -532,6 +636,10 @@ onMounted(() => {
             />
             <label class="form-check-label" for="type-mc">Višestruki izbor (MC)</label>
           </div>
+          <div v-if="questionType === 'open'" class="form-text">
+            Programski zadatak (referentno rešenje i test primeri) ili referentni odgovor dodaješ posle
+            čuvanja, kroz <strong>Izmeni</strong>.
+          </div>
         </div>
 
         <div v-if="questionType === 'mc'" class="mb-3">
@@ -611,6 +719,104 @@ onMounted(() => {
           </div>
           <div class="text-muted small">
             Izmena odgovora nije još podržana u ovom ekranu.
+          </div>
+        </div>
+
+        <!-- Programski zadatak / referentni odgovor: samo pitanja bez ponudjenih odgovora -->
+        <div v-if="prog.loading" class="text-muted mb-3">Učitavanje programskog dela...</div>
+        <div v-else-if="prog.enabled" class="programming-section mb-3">
+          <h6 class="section-title programming-title">
+            <i class="fa-solid fa-code me-2"></i>
+            Programski zadatak / referentni odgovor
+          </h6>
+
+          <div v-if="prog.locked" class="alert alert-secondary small">
+            <i class="fa-solid fa-lock me-1"></i>
+            Pitanje je deo eksperimenta (referentni skup ili serija), pa se ovaj deo ne može menjati.
+          </div>
+
+          <label class="form-label" for="prog-reference">Referentno rešenje ili referentni odgovor</label>
+          <textarea
+            id="prog-reference"
+            v-model="prog.reference"
+            class="form-control code-input mb-1"
+            rows="6"
+            spellcheck="false"
+            :disabled="prog.locked"
+            @input="prog.check = null"
+          ></textarea>
+          <div class="form-text mb-3">
+            Sa primerima: Python program koji čita ulaz (<code>input()</code>) i ispisuje rezultat
+            (<code>print()</code>); mora da prođe sve primere. Bez primera: referentni odgovor (tekst ili kod),
+            koji se ne izvršava. Prazno polje bez primera briše referentni odgovor.
+          </div>
+
+          <label class="form-label d-block">Test primeri</label>
+          <div v-if="!prog.cases.length" class="text-muted small mb-2">
+            Nema primera: čuva se kao referentni odgovor otvorenog pitanja.
+          </div>
+          <div v-for="(c, index) in prog.cases" :key="index" class="case-row mb-2">
+            <div class="case-label text-muted small">Primer {{ index + 1 }}</div>
+            <textarea
+              v-model="c.input"
+              class="form-control code-input"
+              rows="2"
+              spellcheck="false"
+              placeholder="Ulaz (stdin)"
+              :disabled="prog.locked"
+              @input="prog.check = null"
+            ></textarea>
+            <textarea
+              v-model="c.expected"
+              class="form-control code-input"
+              rows="2"
+              spellcheck="false"
+              placeholder="Očekivani izlaz"
+              :disabled="prog.locked"
+              @input="prog.check = null"
+            ></textarea>
+            <button
+              class="btn btn-outline-danger btn-sm"
+              title="Ukloni primer"
+              :disabled="prog.locked"
+              @click="removeCaseRow(index)"
+            >
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            <button class="btn btn-outline-secondary btn-sm" :disabled="prog.locked" @click="addCaseRow">
+              <i class="fa-solid fa-plus me-1"></i>
+              Dodaj primer
+            </button>
+            <button
+              class="btn btn-outline-primary btn-sm"
+              :disabled="prog.locked || prog.checking || !prog.cases.length"
+              @click="checkSolution"
+            >
+              <span v-if="prog.checking" class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+              <i v-else class="fa-solid fa-play me-1"></i>
+              Proveri rešenje
+            </button>
+          </div>
+
+          <div v-if="prog.error" class="alert alert-danger small mb-2">{{ prog.error }}</div>
+
+          <div
+            v-if="prog.check && prog.check.results && prog.check.results.length"
+            class="alert small mb-0"
+            :class="prog.check.all_passed ? 'alert-success' : 'alert-danger'"
+          >
+            <div class="fw-semibold mb-1">
+              {{ prog.check.all_passed
+                ? `Rešenje prolazi sve primere (${prog.check.results.length}).`
+                : `Rešenje ne prolazi ${prog.check.results.filter((r) => !r.passed).length} od ${prog.check.results.length} primera.` }}
+            </div>
+            <div v-for="r in prog.check.results" :key="r.order_no" class="case-result">
+              <i class="fa-solid me-1" :class="r.passed ? 'fa-check' : 'fa-xmark'"></i>
+              {{ caseResultText(r) }}
+            </div>
           </div>
         </div>
 
@@ -810,5 +1016,37 @@ onMounted(() => {
   max-width: 520px;
   max-height: 85vh;
   overflow-y: auto;
+}
+
+/* Programski zadatak / referentni odgovor u modalu Izmeni pitanje */
+.programming-section {
+  border-top: 1px solid var(--app-border);
+  padding-top: 1rem;
+}
+
+.programming-title {
+  font-size: 1rem;
+}
+
+.code-input {
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.85rem;
+  white-space: pre;
+}
+
+.case-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 0.5rem;
+  align-items: start;
+}
+
+.case-label {
+  grid-column: 1 / -1;
+}
+
+.case-result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 </style>

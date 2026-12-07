@@ -63,6 +63,14 @@ export const deleteAnswer = (id) => api.delete(`/answers/${id}`)
 export const updateQuestion = (id, data) =>
   api.put(`/questions/${id}`, data)
 
+// programski zadatak / referentni odgovor pitanja bez ponudjenih odgovora
+export const getQuestionProgramming = (id) =>
+  api.get(`/questions/${id}/programming`)
+
+// data: { reference_solution, test_cases: [{input_data, expected_output}] | null, dry_run }
+export const saveQuestionProgramming = (id, data) =>
+  api.put(`/questions/${id}/programming`, data)
+
 export const updateAnswer = (id, data) =>
   api.put(`/answers/${id}`, data)
 

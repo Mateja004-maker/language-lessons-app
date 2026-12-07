@@ -52,6 +52,7 @@ import question_similarity
 import generation_failures
 import explanation_prompts
 import code_executor
+import question_programming
 import explanation_review
 import explanation_rating
 
@@ -1132,7 +1133,8 @@ def list_bank_questions(subject_id):
                 SELECT
                     eq.id, eq.subject_id, eq.area_id, eq.question_text, eq.points,
                     (SELECT COUNT(*) FROM exam_answers ea WHERE ea.question_id = eq.id) AS answer_count,
-                    (eq.reference_solution IS NOT NULL AND eq.reference_solution <> '') AS has_reference_solution
+                    (eq.reference_solution IS NOT NULL AND eq.reference_solution <> '') AS has_reference_solution,
+                    (SELECT COUNT(*) FROM exam_question_test_cases tc WHERE tc.question_id = eq.id) AS test_case_count
                 FROM exam_questions eq
                 WHERE eq.subject_id = %s AND eq.area_id = %s
                 ORDER BY eq.id ASC
@@ -1145,7 +1147,8 @@ def list_bank_questions(subject_id):
                 SELECT
                     eq.id, eq.subject_id, eq.area_id, eq.question_text, eq.points,
                     (SELECT COUNT(*) FROM exam_answers ea WHERE ea.question_id = eq.id) AS answer_count,
-                    (eq.reference_solution IS NOT NULL AND eq.reference_solution <> '') AS has_reference_solution
+                    (eq.reference_solution IS NOT NULL AND eq.reference_solution <> '') AS has_reference_solution,
+                    (SELECT COUNT(*) FROM exam_question_test_cases tc WHERE tc.question_id = eq.id) AS test_case_count
                 FROM exam_questions eq
                 WHERE eq.subject_id = %s
                 ORDER BY eq.id ASC
@@ -2874,13 +2877,14 @@ QUESTION_LOCKED_ERROR = (
 )
 
 
-def question_edit_denied(question_id):
+def question_edit_denied(question_id, check_lock=True):
     """Provera pre izmene/brisanja pitanja. Vraca None ako je dozvoljeno, inace
     (telo_odgovora, http_status): 404 nepostojece pitanje, 403 TEACHER bez tog
     predmeta (predmet pitanja, a za stara pitanja bez subject_id predmet testa),
     409 pitanje koje je u referentnom skupu ili ulaz nekog run-a u seriji
     (source_question_id ili input_question_ids generisanja iz skupa) - izmena bi
-    promenila ulaz eksperimenta. Zakljucavanje vazi i za ADMIN-a."""
+    promenila ulaz eksperimenta. Zakljucavanje vazi i za ADMIN-a.
+    check_lock=False: samo 404/403 (za citanje)."""
     conn = get_db_connection()
     cur = conn.cursor(dictionary=True)
     try:
@@ -2897,6 +2901,9 @@ def question_edit_denied(question_id):
         if get_jwt().get("role") == "TEACHER" and not user_has_subject(
                 int(get_jwt_identity()), question["subject_id"], "TEACHER"):
             return {"error": "You can change only questions for your assigned subjects"}, 403
+
+        if not check_lock:
+            return None
 
         cur.execute("""
             SELECT
@@ -2915,6 +2922,133 @@ def question_edit_denied(question_id):
     finally:
         cur.close()
         conn.close()
+
+
+# ---------- Programski zadatak / referentni odgovor (B1 + B4) ----------
+PROGRAMMING_MAX_SOLUTION_CHARS = 100_000
+PROGRAMMING_MAX_TEST_CASES = 20  # svaki primer se izvrsava do 5 s (code_executor)
+
+
+@app.get("/api/questions/<int:question_id>/programming") #referentno resenje/odgovor i test primeri pitanja
+@role_required(["TEACHER", "ADMIN"])
+def get_question_programming(question_id):
+    denied = question_edit_denied(question_id, check_lock=False)
+    if denied:
+        return jsonify(denied[0]), denied[1]
+    conn = get_db_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT reference_solution FROM exam_questions WHERE id = %s", (question_id,))
+        reference_solution = cur.fetchone()["reference_solution"]
+        cur.execute("""
+            SELECT input_data, expected_output FROM exam_question_test_cases
+            WHERE question_id = %s ORDER BY order_no ASC, id ASC
+        """, (question_id,))
+        test_cases = [{"input_data": r["input_data"] or "", "expected_output": r["expected_output"]}
+                      for r in cur.fetchall()]
+        cur.execute("SELECT COUNT(*) AS n FROM exam_answers WHERE question_id = %s", (question_id,))
+        answer_count = cur.fetchone()["n"]
+        return jsonify({
+            "question_id": question_id,
+            "reference_solution": reference_solution,
+            "test_cases": test_cases,
+            "is_mc": answer_count > 0,
+            "locked": question_edit_denied(question_id) is not None,
+        }), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.put("/api/questions/<int:question_id>/programming") #upis referentnog resenja/odgovora i test primera
+@role_required(["TEACHER", "ADMIN"])
+def set_question_programming(question_id):
+    """Telo: {"reference_solution": "...", "test_cases": [{"input_data", "expected_output"}] | null,
+    "dry_run": bool}.
+    - sa test_cases: programski zadatak; reference_solution mora da prodje sve primere
+      (code_executor), inace 400 i nista se ne upisuje;
+    - bez test_cases: referentni odgovor otvorenog pitanja (ne izvrsava se);
+    - prazan reference_solution bez test_cases: brise referentni odgovor i primere.
+    Upis zamenjuje postojece reference_solution i sve test primere pitanja.
+    dry_run: samo provera i izvrsavanje primera, bez upisa (200 i kad primer padne).
+    Prava i zakljucavanja kao izmena pitanja (403 / 409 / 404); MC pitanje -> 400."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Request body must be a JSON object"}), 400
+    if "reference_solution" not in data:
+        return jsonify({"error": "reference_solution je obavezan (prazan tekst bez test_cases briše referentni odgovor)"}), 400
+
+    reference_solution = data.get("reference_solution")
+    test_cases = data.get("test_cases")
+    dry_run = data.get("dry_run") is True
+
+    denied = question_edit_denied(question_id)
+    if denied:
+        return jsonify(denied[0]), denied[1]
+
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute("SELECT COUNT(*) AS n FROM exam_answers WHERE question_id = %s", (question_id,))
+            if cur.fetchone()["n"] > 0:
+                return jsonify({"error": "Pitanje ima ponuđene odgovore (MC) i ne može da dobije "
+                                         "referentno rešenje ni test primere."}), 400
+
+            clearing = test_cases is None and (reference_solution is None
+                                               or (isinstance(reference_solution, str) and not reference_solution.strip()))
+            if not clearing:
+                errors = question_programming.programming_errors(reference_solution, test_cases)
+                if isinstance(reference_solution, str) and len(reference_solution) > PROGRAMMING_MAX_SOLUTION_CHARS:
+                    errors.append(f"reference_solution može imati najviše {PROGRAMMING_MAX_SOLUTION_CHARS} znakova")
+                if isinstance(test_cases, list) and len(test_cases) > PROGRAMMING_MAX_TEST_CASES:
+                    errors.append(f"najviše {PROGRAMMING_MAX_TEST_CASES} test primera")
+                if errors:
+                    return jsonify({"error": "Neispravni podaci: " + "; ".join(errors), "errors": errors}), 400
+
+            results, all_passed = [], None
+            if test_cases is not None:
+                check = question_programming.run_solution(reference_solution, test_cases)
+                results, all_passed = check["results"], check["all_passed"]
+                if not all_passed and not dry_run:
+                    failed = question_programming.failed_case_messages(check)
+                    return jsonify({
+                        "error": f"Rešenje ne prolazi {len(failed)} od {len(results)} test primera; ništa nije upisano.",
+                        "all_passed": False,
+                        "results": results,
+                    }), 400
+
+            if dry_run:
+                return jsonify({"dry_run": True, "all_passed": all_passed, "results": results}), 200
+
+            cur.execute("UPDATE exam_questions SET reference_solution = %s WHERE id = %s",
+                        (None if clearing else reference_solution, question_id))
+            cur.execute("DELETE FROM exam_question_test_cases WHERE question_id = %s", (question_id,))
+            for case in question_programming.normalize_cases(test_cases or []):
+                cur.execute("""
+                    INSERT INTO exam_question_test_cases (question_id, input_data, expected_output, order_no)
+                    VALUES (%s, %s, %s, %s)
+                """, (question_id, case["input_data"], case["expected_output"], case["order_no"]))
+            conn.commit()
+
+            kind = "obrisano" if clearing else ("programsko" if test_cases is not None else "referentni_odgovor")
+            return jsonify({
+                "message": "Saved",
+                "kind": kind,
+                "test_cases": len(test_cases or []),
+                "all_passed": all_passed,
+                "results": results,
+            }), 200
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            cur.close()
+            conn.close()
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
 def answer_question_id(answer_id):
