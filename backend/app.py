@@ -2821,6 +2821,10 @@ def add_question_answer(question_id):
         return jsonify({"error": "Answer text is required"}), 400
 
     try:
+        denied = question_edit_denied(question_id)
+        if denied:
+            return jsonify(denied[0]), denied[1]
+
         conn = get_db_connection()
         cursor = conn.cursor()
 
@@ -2901,6 +2905,18 @@ def question_edit_denied(question_id):
         conn.close()
 
 
+def answer_question_id(answer_id):
+    """{"question_id": ...} za odgovor, ili None ako odgovor ne postoji."""
+    conn = get_db_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("SELECT question_id FROM exam_answers WHERE id = %s", (answer_id,))
+        return cur.fetchone()
+    finally:
+        cur.close()
+        conn.close()
+
+
 @app.delete("/api/questions/<int:question_id>")#brisanje pitanja
 @role_required(["TEACHER", "ADMIN"])
 def delete_question(question_id):
@@ -2935,6 +2951,14 @@ def delete_question(question_id):
 @role_required(["TEACHER", "ADMIN"])
 def delete_answer(answer_id):
     try:
+        answer_row = answer_question_id(answer_id)
+        if not answer_row:
+            return jsonify({"error": "Answer not found"}), 404
+
+        denied = question_edit_denied(answer_row["question_id"])
+        if denied:
+            return jsonify(denied[0]), denied[1]
+
         conn = get_db_connection()
         cursor = conn.cursor()
 
@@ -2995,12 +3019,7 @@ def update_answer(answer_id):
         return jsonify({"error": "Answer text is required"}), 400
 
     try:
-        conn = get_db_connection()
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute("SELECT question_id FROM exam_answers WHERE id = %s", (answer_id,))
-        answer_row = cursor.fetchone()
-        cursor.close()
-        conn.close()
+        answer_row = answer_question_id(answer_id)
         if not answer_row:
             return jsonify({"error": "Answer not found"}), 404
 

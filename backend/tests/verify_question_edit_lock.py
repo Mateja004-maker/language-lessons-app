@@ -3,7 +3,8 @@
 Pokretanje (iz foldera backend/):
     python tests/verify_question_edit_lock.py
 
-Rute: PUT /api/questions/<id>, PUT /api/answers/<id>, DELETE /api/questions/<id>,
+Rute: PUT /api/questions/<id>, DELETE /api/questions/<id>,
+POST /api/questions/<id>/answers, PUT /api/answers/<id> i DELETE /api/answers/<id>,
 kroz app.test_client() nad bazom iz backend/.env.
 - TEACHER menja/brise samo pitanja svog predmeta (403 za tudji predmet);
   staro pitanje bez subject_id pripada predmetu svog testa;
@@ -160,6 +161,12 @@ def run():
     def delete_q(user, qid):
         return client.delete(f"/api/questions/{qid}", headers=user["headers"])
 
+    def post_a(user, qid):
+        return client.post(f"/api/questions/{qid}/answers", headers=user["headers"], json={"answer_text": "novi odgovor", "is_correct": 0})
+
+    def delete_a(user, aid):
+        return client.delete(f"/api/answers/{aid}", headers=user["headers"])
+
     def check(case, response, expected_status, qid=None, before=None, changed=None):
         """changed: True = stanje pitanja mora da se promeni, False = mora da ostane isto."""
         after = question_state(qid) if qid else None
@@ -175,12 +182,18 @@ def run():
     check("TEACHER menja svoje pitanje", put_q(teacher, q_own), 200, q_own, s, True)
     s = question_state(q_own)
     check("TEACHER menja odgovor svog pitanja", put_a(teacher, a_own), 200, q_own, s, True)
+    s = question_state(q_own)
+    r = check("TEACHER dodaje odgovor svom pitanju", post_a(teacher, q_own), 201, q_own, s, True)
+    s = question_state(q_own)
+    check("TEACHER brise odgovor svog pitanja", delete_a(teacher, (r.get_json() or {}).get("answer_id") or 0), 200, q_own, s, True)
 
     # --- tudji predmet ---
     s = question_state(q_other)
     check("TEACHER menja pitanje tudjeg predmeta", put_q(teacher, q_other), 403, q_other, s, False)
     check("TEACHER menja odgovor tudjeg predmeta", put_a(teacher, a_other), 403, q_other, s, False)
     check("TEACHER brise pitanje tudjeg predmeta", delete_q(teacher, q_other), 403, q_other, s, False)
+    check("TEACHER dodaje odgovor tudjem pitanju", post_a(teacher, q_other), 403, q_other, s, False)
+    check("TEACHER brise odgovor tudjeg pitanja", delete_a(teacher, a_other), 403, q_other, s, False)
     s = question_state(q_other)
     check("ADMIN menja pitanje bilo kog predmeta", put_q(admin, q_other), 200, q_other, s, True)
 
@@ -195,6 +208,8 @@ def run():
         r = check(f"ADMIN menja pitanje: {label}", put_q(admin, qid), 409, qid, s, False)
         check(f"TEACHER menja odgovor: {label}", put_a(teacher, aid), 409, qid, s, False)
         check(f"TEACHER brise pitanje: {label}", delete_q(teacher, qid), 409, qid, s, False)
+        check(f"ADMIN dodaje odgovor: {label}", post_a(admin, qid), 409, qid, s, False)
+        check(f"ADMIN brise odgovor: {label}", delete_a(admin, aid), 409, qid, s, False)
         if label == "referentni skup":
             record("poruka za zakljucano pitanje", QUESTION_LOCKED_ERROR, str((r.get_json() or {}).get("error")),
                    (r.get_json() or {}).get("error") == QUESTION_LOCKED_ERROR)
@@ -211,6 +226,8 @@ def run():
     check("izmena nepostojeceg pitanja", put_q(admin, missing_q), 404)
     check("brisanje nepostojeceg pitanja", delete_q(admin, missing_q), 404)
     check("izmena nepostojeceg odgovora", put_a(admin, missing_a), 404)
+    check("brisanje nepostojeceg odgovora", delete_a(admin, missing_a), 404)
+    check("dodavanje odgovora nepostojecem pitanju", post_a(admin, missing_q), 404)
     check("izmena bez teksta (validacija pre provere)", client.put(f"/api/questions/{q_own}", headers=teacher["headers"], json={"question_text": ""}), 400)
 
 
