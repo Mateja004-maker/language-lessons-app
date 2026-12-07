@@ -2,6 +2,12 @@
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getExamDetails, startExam, submitExam } from '@/services/api'
+import {
+  MAX_WARNINGS,
+  createWarningTracker,
+  shouldCountLeaveOnLoad,
+  warningMessage
+} from '@/services/examWarnings'
 
 export default {
   setup() {
@@ -16,10 +22,12 @@ export default {
     const timeLeft = ref(0)
     const tabWarnings = ref(0)
     const showWarningModal = ref(false)
+    const warningText = ref('')
+    // true kada je test predat automatski posle MAX_WARNINGS upozorenja
+    const autoSubmittedByWarnings = ref(false)
     const fullscreenRequired = ref(false)
 
     let timerInterval = null
-    const MAX_WARNINGS = 3
 
     // Rok racuna server (POST /exams/:id/start). serverEnd je lokalni trenutak
     // isteka = sada + remaining_seconds sa servera, pa sat racunara ne utice.
@@ -30,11 +38,13 @@ export default {
     // izgube pri osvezavanju stranice; brisu se posle uspesne predaje.
     let storageKey = null
 
+    // Vraca sacuvano stanje i da li je student pre ovog ucitavanja napustio
+    // stranicu (left_page, upisano pri beforeunload/pagehide).
     const loadSaved = () => {
-      if (!storageKey) return
+      if (!storageKey) return { leftPage: false }
       try {
         const saved = JSON.parse(localStorage.getItem(storageKey) || 'null')
-        if (!saved) return
+        if (!saved) return { leftPage: false }
         const questionIds = new Set((exam.value?.questions || []).map(q => String(q.id)))
         const restored = {}
         for (const [questionId, answerId] of Object.entries(saved.answers || {})) {
@@ -42,17 +52,20 @@ export default {
         }
         answers.value = restored
         tabWarnings.value = Number.isInteger(saved.tab_warnings) ? saved.tab_warnings : 0
+        return { leftPage: saved.left_page === true }
       } catch (err) {
         console.log('Saved answers error:', err)
+        return { leftPage: false }
       }
     }
 
-    const saveProgress = () => {
+    const saveProgress = ({ leftPage = false } = {}) => {
       if (!storageKey || result.value) return
       try {
         localStorage.setItem(storageKey, JSON.stringify({
           answers: answers.value,
-          tab_warnings: tabWarnings.value
+          tab_warnings: tabWarnings.value,
+          left_page: leftPage
         }))
       } catch (err) {
         console.log('Save answers error:', err)
@@ -68,8 +81,8 @@ export default {
       }
     }
 
-    watch(answers, saveProgress, { deep: true })
-    watch(tabWarnings, saveProgress)
+    watch(answers, () => saveProgress(), { deep: true })
+    watch(tabWarnings, () => saveProgress())
     const answeredCount = computed(() => Object.keys(answers.value).length)
 
     const totalQuestions = computed(() => exam.value?.questions?.length || 0)
@@ -102,18 +115,27 @@ export default {
       }
     }
 
-    const addWarning = () => {
+    // Pravilo: posle MAX_WARNINGS (3) upozorenja test se automatski predaje sa
+    // odgovorima koje je student do tada dao; pre toga se prikazuje poruka.
+    const addWarning = (reason) => {
       if (!exam.value || result.value || isSubmitting.value) return
 
       tabWarnings.value += 1
       playWarningSound()
 
       if (tabWarnings.value >= MAX_WARNINGS) {
+        showWarningModal.value = false
+        autoSubmittedByWarnings.value = true
         submit()
       } else {
+        warningText.value = warningMessage(reason, tabWarnings.value)
         showWarningModal.value = true
       }
     }
+
+    const tracker = createWarningTracker({ onWarning: addWarning })
+
+    const isActive = () => exam.value && !result.value && !isSubmitting.value
 
     const requestFullscreen = async () => {
       try {
@@ -129,18 +151,37 @@ export default {
     const handleFullscreenChange = () => {
       if (!exam.value?.exam_mode || result.value || isSubmitting.value) return
 
-      if (!isFullscreen()) {
+      if (!isFullscreen() && !tracker.isUnloading()) {
         fullscreenRequired.value = true
-        addWarning()
+        tracker.fullscreenExit()
       }
     }
 
     const handleVisibilityChange = () => {
-      if (!exam.value || result.value || isSubmitting.value) return
-
       if (document.hidden) {
-        addWarning()
+        if (isActive()) tracker.hidden()
+      } else {
+        tracker.returned()
       }
+    }
+
+    const handleWindowBlur = () => {
+      if (isActive()) tracker.blur()
+    }
+
+    const handleWindowFocus = () => {
+      tracker.returned()
+    }
+
+    // Zatvaranje ili osvezavanje stranice: ne racuna se odmah, nego se zapamti;
+    // pri sledecem ucitavanju osvezavanje se ne racuna, a povratak se racuna.
+    const handlePageLeave = () => {
+      tracker.unloading()
+      if (isActive()) saveProgress({ leftPage: true })
+    }
+
+    const handlePageShow = (event) => {
+      if (event.persisted && isActive()) tracker.restoredFromCache()
     }
 
     const closeWarningModal = () => {
@@ -224,13 +265,21 @@ export default {
 
         const res = await getExamDetails(route.params.id)
         exam.value = res.data
-        loadSaved()
+        const { leftPage } = loadSaved()
 
         if (exam.value.exam_mode) {
           fullscreenRequired.value = true
         }
 
         startTimer()
+
+        // Stranica je pre ovog ucitavanja zatvorena: osvezavanje se ne racuna,
+        // a odlazak sa stranice i povratak se racuna kao jedno upozorenje.
+        if (leftPage) {
+          const navigationType = performance.getEntriesByType?.('navigation')?.[0]?.type
+          if (shouldCountLeaveOnLoad(leftPage, navigationType)) addWarning('left_page')
+          saveProgress()
+        }
       } catch (err) {
         error.value = err.response?.data?.error || 'Ovaj test ne možeš da radiš.'
       }
@@ -240,12 +289,22 @@ export default {
       loadExam()
       document.addEventListener('visibilitychange', handleVisibilityChange)
       document.addEventListener('fullscreenchange', handleFullscreenChange)
+      window.addEventListener('blur', handleWindowBlur)
+      window.addEventListener('focus', handleWindowFocus)
+      window.addEventListener('beforeunload', handlePageLeave)
+      window.addEventListener('pagehide', handlePageLeave)
+      window.addEventListener('pageshow', handlePageShow)
     })
 
     onUnmounted(() => {
       if (timerInterval) clearInterval(timerInterval)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       document.removeEventListener('fullscreenchange', handleFullscreenChange)
+      window.removeEventListener('blur', handleWindowBlur)
+      window.removeEventListener('focus', handleWindowFocus)
+      window.removeEventListener('beforeunload', handlePageLeave)
+      window.removeEventListener('pagehide', handlePageLeave)
+      window.removeEventListener('pageshow', handlePageShow)
     })
 
     return {
@@ -259,6 +318,9 @@ export default {
       formattedTime,
       tabWarnings,
       showWarningModal,
+      warningText,
+      autoSubmittedByWarnings,
+      MAX_WARNINGS,
       closeWarningModal,
       fullscreenRequired,
       requestFullscreen,
@@ -309,18 +371,13 @@ export default {
             </div>
 
             <div class="modal-body">
-              <p>
-                Sistem je primetio da je promenjen tab u pregledaču, da je napušten prozor testa
-                ili da je isključen prikaz preko celog ekrana.
-              </p>
-
-              <p>
-                Posle 3 upozorenja test se automatski predaje.
+              <p class="fw-semibold">
+                {{ warningText }}
               </p>
 
               <p class="mb-0">
-                Ukupno upozorenja:
-                <strong>{{ tabWarnings }}</strong>
+                Posle {{ MAX_WARNINGS }}. upozorenja test se automatski predaje sa odgovorima
+                koje ste do tada dali. Ne napuštajte stranicu testa do predaje.
               </p>
             </div>
 
@@ -374,6 +431,9 @@ export default {
 
       <div v-if="result" class="alert alert-info">
         <h5 class="mb-2">Test je predat</h5>
+        <p v-if="autoSubmittedByWarnings" class="mb-2">
+          Test je automatski predat jer ste {{ MAX_WARNINGS }} puta napustili stranicu testa.
+        </p>
         <div>Poeni: {{ result.score }} / {{ result.total }}</div>
         <div>Upozorenja: {{ tabWarnings }}</div>
       </div>
