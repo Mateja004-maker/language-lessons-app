@@ -104,6 +104,13 @@ export const getExamResults = (examId) =>
 export const getExamQuestionStats = (examId) =>
   api.get(`/exams/${examId}/question-stats`)
 
+// rucno ocenjivanje upisanih odgovora na otvorena pitanja
+export const getExamGrading = (examId) =>
+  api.get(`/exams/${examId}/grading`)
+
+export const gradeAttemptAnswer = (attemptAnswerId, points) =>
+  api.put(`/attempt-answers/${attemptAnswerId}/grade`, { points })
+
 export const getMyResults = () =>
   api.get('/my-results')
 

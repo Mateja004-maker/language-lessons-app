@@ -46,7 +46,7 @@ mysql -u root language_learning < db/reference_data.sql
 mysql -u root language_learning < db/seed.sql
 ```
 
-- `schema.sql` već sadrži sve migracije (poslednja je 24, `exam_questions.teacher_explanation`). Redosled
+- `schema.sql` već sadrži sve migracije (poslednja je 25, otvorena pitanja u testu). Redosled
   migracija za staru bazu je u [db/MIGRATIONS.md](db/MIGRATIONS.md).
 ### Prvi administrator
 
@@ -156,7 +156,8 @@ AI provajder je u testovima lažan, pa se pravi modeli nikad ne pozivaju.
 
 Frontend ima testove bez pregledača i bez novih zavisnosti: logika upozorenja dok student radi
 test (`src/services/examWarnings.js`) i odluka o preusmeravanju na prijavu pri odgovoru 401
-(`src/services/authRedirect.js`). Pokreću se iz `frontend/` sa `npm test` (ugrađeni `node --test`).
+(`src/services/authRedirect.js`) i zajedničko stanje rezultata Položeno / Nije položeno / Čeka ocenu
+(`src/services/resultStatus.js`). Pokreću se iz `frontend/` sa `npm test` (ugrađeni `node --test`).
 
 ### Na čistoj bazi (preporučeno; ne dira pravu bazu)
 
@@ -228,6 +229,7 @@ python tests/verify_exam_timer.py
 python tests/verify_correct_answers.py
 python tests/verify_programming_question.py
 python tests/verify_teacher_explanation.py
+python tests/verify_open_questions.py
 ```
 
 Svaki skript na kraju ispisuje zbir (`Ukupno: N, palo: 0` ili `N/N OK`). Ako nešto

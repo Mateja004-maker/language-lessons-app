@@ -53,6 +53,12 @@ i `docs/PONAVLJANJE_EKSPERIMENTA_OBJASNJENJA.md` (objašnjenja).
 - Objašnjenje nastavnika: `exam_questions.teacher_explanation` (migracija 24, NULL), za sve tipove pitanja, kroz
   `PUT /api/questions/<id>/teacher-explanation` (nastavnik predmeta / ADMIN, BEZ zaključavanja eksperimenta jer
   ne ulazi u prompt-ove ni run-ove). Student ga vidi samo u `GET /api/my-results/<id>`, odvojeno od AI objašnjenja.
+- Otvorena pitanja u testu (migracija 25): vrsta pitanja iz podataka (`exam_question_kinds`: mc / open / programming,
+  BEZ `detect_question_type`). Predaja prima neobavezni `text_answers` uz nepromenjen `answers`; upisan odgovor ima
+  `answer_id` NULL i `graded_at` NULL dok ga nastavnik ne oceni (`GET /api/exams/<id>/grading`,
+  `PUT /api/attempt-answers/<id>/grade`, ponovni zbir u `recompute_attempt_grading`). Pokušaj ostaje `COMPLETED`
+  (od toga zavisi `student_completed_question` za AI objašnjenja), a `exam_attempts.needs_grading` = 1 znači
+  "Čeka ocenu" (frontend: `services/resultStatus.js`). Programski zadaci još ne mogu u test.
 - Nasleđe škole jezika:
   - `languages`, `lessons.language_id`, `users.learning_language_id`
     (registracija, izmena i prikaz profila) i `exams.language_id` (više se ne upisuje).

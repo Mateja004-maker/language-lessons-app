@@ -41,14 +41,16 @@ export default {
       new Set((exam.value?.questions || []).map(q => q.id))
     )
 
-    // Test podrzava samo pitanja sa ponudjenim odgovorima (ExamTakeView nudi
-    // samo izbor odgovora, a canPublish trazi bar 2 odgovora po pitanju).
+    // U test mogu MC pitanja (bar 2 odgovora) i otvorena pitanja (bez ponudjenih
+    // odgovora i bez test primera; student upisuje tekst, nastavnik ocenjuje).
+    // Programski zadaci (test primeri) i MC sa jednim odgovorom jos ne mogu.
+    const canBeInExam = (q) => q.answer_count >= 2 || (q.answer_count === 0 && !q.test_case_count)
     const availableBankQuestions = computed(() =>
-      bankQuestions.value.filter(q => q.answer_count >= 2 && !examQuestionIds.value.has(q.id))
+      bankQuestions.value.filter(q => canBeInExam(q) && !examQuestionIds.value.has(q.id))
     )
 
     const hiddenOpenCount = computed(() =>
-      bankQuestions.value.filter(q => q.answer_count < 2 && !examQuestionIds.value.has(q.id)).length
+      bankQuestions.value.filter(q => !canBeInExam(q) && !examQuestionIds.value.has(q.id)).length
     )
 
     const loadAreas = async () => {
@@ -141,7 +143,7 @@ export default {
       if (!exam.value.questions.length) return false
 
       return exam.value.questions.every(q =>
-        q.answers.length >= 2 && q.answers.some(a => a.is_correct)
+        q.question_type === 'open' || (q.answers.length >= 2 && q.answers.some(a => a.is_correct))
       )
     })
 
@@ -428,7 +430,8 @@ export default {
                   <span class="d-inline-flex flex-wrap gap-1 ms-2">
                     <span v-if="q.area_id" class="badge bg-secondary">{{ areaNameById[q.area_id] || 'Oblast' }}</span>
                     <span class="badge bg-dark">{{ q.points }} pts</span>
-                    <span class="badge bg-light text-dark border">{{ q.answer_count }} odgovora</span>
+                    <span v-if="q.answer_count" class="badge bg-light text-dark border">{{ q.answer_count }} odgovora</span>
+                    <span v-else class="badge bg-light text-dark border">Otvoreno pitanje</span>
                   </span>
                 </label>
                 <div v-if="addErrors[q.id]" class="small text-danger mt-1">
@@ -439,7 +442,7 @@ export default {
             </div>
 
             <div v-if="hiddenOpenCount" class="form-text mt-2">
-              {{ hiddenOpenCount }} pitanja bez ponuđenih odgovora nije prikazano - test podržava samo pitanja sa ponuđenim odgovorima.
+              {{ hiddenOpenCount }} pitanja nije prikazano: programski zadaci i pitanja sa samo jednim ponuđenim odgovorom još ne mogu u test.
             </div>
 
             <button
@@ -470,6 +473,11 @@ export default {
             </h5>
 
             <span class="badge bg-dark">{{ q.points }} pts</span>
+          </div>
+
+          <div v-if="q.question_type === 'open'" class="mt-2 text-muted small">
+            <span class="badge bg-light text-dark border me-1">Otvoreno pitanje</span>
+            Student upisuje odgovor; ocenjuje se ručno posle predaje.
           </div>
 
           <div class="mt-3">

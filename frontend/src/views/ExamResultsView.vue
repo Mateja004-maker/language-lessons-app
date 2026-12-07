@@ -4,6 +4,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { getExamResults, exportExamResults, getExamDetails, getExamQuestionStats } from '@/services/api'
 import { formatDbDate } from '@/services/explanationHelpers'
+import { resultStatus } from '@/services/resultStatus'
 
 export default {
   components: { PageHeader },
@@ -44,6 +45,9 @@ export default {
 
     // procenat tacnih: zelena od 70%, jantarna od 40%, inace crvena
     const pctClass = (pct) => (pct >= 70 ? 'bg-success' : pct >= 40 ? 'bg-warning text-dark' : 'bg-danger')
+
+    // Položeno / Nije položeno / Čeka ocenu (zajednicko pravilo za sve ekrane)
+    const statusOf = (r) => resultStatus({ score: r.score, total: r.total, needsGrading: r.needs_grading })
 
     // broj izbora uz tekst odgovora: 1 izbor, 2 izbora, 11 izbora, 21 izbor...
     const choiceLabel = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'izbor' : 'izbora'}`
@@ -86,6 +90,7 @@ export default {
       statsError,
       pctClass,
       choiceLabel,
+      statusOf,
       // dd.mm.yyyy. hh:mm, isto kao na stranici Testovi
       formatDbDate
     }
@@ -96,6 +101,15 @@ export default {
 <template>
   <div class="container py-4">
     <PageHeader :title="`Rezultati: ${exam?.title || 'Test'}`">
+      <router-link
+        v-if="stats && stats.questions.some((q) => q.question_type !== 'mc')"
+        :to="`/exams/${$route.params.id}/ocenjivanje`"
+        class="btn btn-outline-secondary"
+      >
+        <i class="fa-solid fa-pen-to-square me-2"></i>
+        Oceni otvorena pitanja
+        <span v-if="stats.pending_answers" class="badge bg-warning text-dark ms-1">{{ stats.pending_answers }}</span>
+      </router-link>
       <button
         class="btn btn-primary"
         :disabled="exporting || loading"
@@ -152,15 +166,9 @@ export default {
               <td>{{ formatDbDate(r.submitted_at) }}</td>
 
               <td>
-                <span
-                  class="badge status-badge"
-                  :class="r.total > 0 && r.score >= r.total * 0.5 ? 'bg-success' : 'bg-danger'"
-                >
-                  <i
-                    class="me-1"
-                    :class="r.total > 0 && r.score >= r.total * 0.5 ? 'fa-solid fa-check' : 'fa-solid fa-xmark'"
-                  ></i>
-                  {{ r.total > 0 && r.score >= r.total * 0.5 ? 'Položeno' : 'Nije položeno' }}
+                <span class="badge status-badge" :class="statusOf(r).cls">
+                  <i class="fa-solid me-1" :class="statusOf(r).icon"></i>
+                  {{ statusOf(r).label }}
                 </span>
               </td>
             </tr>
@@ -221,12 +229,19 @@ export default {
                 <td class="text-end">{{ q.answered }} / {{ q.attempts }}</td>
                 <td class="text-end fw-semibold">{{ q.correct }}</td>
                 <td>
-                  <span class="badge" :class="pctClass(q.correct_pct)">
+                  <!-- otvoreno pitanje: procenat tek kad je sve ocenjeno -->
+                  <span v-if="q.question_type !== 'mc' && q.pending" class="text-muted">—</span>
+                  <span v-else class="badge" :class="pctClass(q.correct_pct)">
                     {{ q.correct_pct }}%
                   </span>
                 </td>
                 <td class="distribution-cell">
-                  <div v-if="!q.answers.length" class="text-muted small">Pitanje nema ponuđene odgovore.</div>
+                  <div v-if="q.question_type !== 'mc'" class="small">
+                    <span class="badge bg-light text-dark border me-1">Otvoreno pitanje</span>
+                    Odgovorilo {{ q.answered }}, ocenjeno {{ q.graded }}
+                    <span v-if="q.pending" class="badge bg-warning text-dark ms-1">čeka ocenu: {{ q.pending }}</span>
+                  </div>
+                  <div v-else-if="!q.answers.length" class="text-muted small">Pitanje nema ponuđene odgovore.</div>
                   <div
                     v-for="a in q.answers"
                     :key="a.answer_id"

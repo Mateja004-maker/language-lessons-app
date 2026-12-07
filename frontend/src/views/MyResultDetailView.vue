@@ -1,9 +1,10 @@
 <script setup>
 import PageHeader from '@/components/PageHeader.vue'
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getMyResultDetail, getQuestionExplanation, rateExplanationArtifact } from '@/services/api'
 import { formatDbDate } from '@/services/explanationHelpers'
+import { resultStatus } from '@/services/resultStatus'
 
 const route = useRoute()
 const router = useRouter()
@@ -12,6 +13,13 @@ const attemptId = route.params.attemptId
 
 const attempt = ref(null)
 const questions = ref([])
+
+// Položeno / Nije položeno / Čeka ocenu (zajednicko pravilo za sve ekrane)
+const overallStatus = computed(() =>
+  attempt.value
+    ? resultStatus({ score: attempt.value.score, total: attempt.value.total, needsGrading: attempt.value.needs_grading })
+    : null
+)
 const loading = ref(false)
 const error = ref('')
 const errorStatus = ref(null)
@@ -21,7 +29,13 @@ const errorStatus = ref(null)
 const explanations = reactive({})
 
 function answerStatus(q) {
+  // upisan odgovor na otvoreno pitanje koji nastavnik jos nije ocenio
+  if (q.pending) return { cls: 'bg-warning text-dark', icon: 'fa-hourglass-half', text: 'Čeka ocenu' }
   if (q.is_correct === null) return { cls: 'bg-secondary', icon: 'fa-minus', text: 'Bez odgovora' }
+  // otvoreno pitanje sa delimicnim poenima
+  if (!q.is_correct && q.question_type !== 'mc' && q.points_awarded > 0) {
+    return { cls: 'bg-info text-dark', icon: 'fa-check', text: 'Delimično tačno' }
+  }
   if (q.is_correct) return { cls: 'bg-success', icon: 'fa-check', text: 'Tačno' }
   return { cls: 'bg-danger', icon: 'fa-xmark', text: 'Netačno' }
 }
@@ -137,7 +151,16 @@ onMounted(loadAttempt)
 
       <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
         <span class="badge bg-dark">{{ attempt.score }} / {{ attempt.total }} poena</span>
+        <span class="badge" :class="overallStatus.cls">
+          <i class="fa-solid me-1" :class="overallStatus.icon"></i>
+          {{ overallStatus.label }}
+        </span>
         <span class="text-muted small">{{ formatDbDate(attempt.submitted_at) }}</span>
+      </div>
+
+      <div v-if="attempt.needs_grading" class="alert alert-warning">
+        <i class="fa-solid fa-hourglass-half me-2"></i>
+        Nastavnik još nije ocenio sve upisane odgovore, pa rezultat nije konačan.
       </div>
 
       <div v-if="attempt.correct_answers_from" class="alert alert-info">
@@ -158,7 +181,13 @@ onMounted(loadAttempt)
           </div>
 
           <div class="mt-2 text-muted small">
-            <template v-if="q.answered">
+            <template v-if="q.answered && q.question_type !== 'mc'">
+              Tvoj odgovor:
+              <div class="text-body pre-wrap border rounded p-2 mt-1 mb-1">{{ q.student_answer_text }}</div>
+              <template v-if="q.pending">Čeka ocenu · najviše {{ q.points }} poena</template>
+              <template v-else>{{ q.points_awarded }} / {{ q.points }} poena</template>
+            </template>
+            <template v-else-if="q.answered">
               Tvoj odgovor: <span class="text-body">{{ q.student_answer_text ?? '—' }}</span>
               · {{ q.points_awarded }} / {{ q.points }} poena
             </template>

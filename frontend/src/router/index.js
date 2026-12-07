@@ -14,6 +14,7 @@ import ExamCreateView from '@/views/ExamCreateView.vue'
 import ExamDetailsView from '@/views/ExamDetailsView.vue'
 import ExamTakeView from '@/views/ExamTakeView.vue'
 import ExamResultsView from '@/views/ExamResultsView.vue'
+import GradingView from '@/views/GradingView.vue'
 import MyResultsView from '@/views/MyResultsView.vue'
 import SubjectsView from '@/views/SubjectsView.vue'
 import SubjectAreasView from '@/views/SubjectAreasView.vue'
@@ -59,6 +60,9 @@ const routes = [
     { path: '/exams/:id/take', name: 'exam-take', component: ExamTakeView, meta: { requiresAuth: true, roles: ['STUDENT'] } },
     
     { path: '/exams/:id/results', name: 'exam-results', component: ExamResultsView, meta: { requiresAuth: true, roles: ['TEACHER', 'ADMIN'] } },
+
+    // rucno ocenjivanje upisanih odgovora na otvorena pitanja
+    { path: '/exams/:id/ocenjivanje', name: 'exam-grading', component: GradingView, meta: { requiresAuth: true, roles: ['TEACHER', 'ADMIN'] } },
 
     { path: '/my-results', name: 'my-results', component: MyResultsView, meta: { requiresAuth: true, roles: ['STUDENT'] } },
 

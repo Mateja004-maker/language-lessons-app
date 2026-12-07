@@ -15,6 +15,8 @@ export default {
 
     const exam = ref(null)
     const answers = ref({})
+    // upisani odgovori na otvorena pitanja (question_type 'open'): {question_id: tekst}
+    const textAnswers = ref({})
     const result = ref(null)
     const error = ref('')
     const isSubmitting = ref(false)
@@ -51,6 +53,11 @@ export default {
           if (questionIds.has(String(questionId))) restored[questionId] = answerId
         }
         answers.value = restored
+        const restoredText = {}
+        for (const [questionId, text] of Object.entries(saved.text_answers || {})) {
+          if (questionIds.has(String(questionId)) && typeof text === 'string') restoredText[questionId] = text
+        }
+        textAnswers.value = restoredText
         tabWarnings.value = Number.isInteger(saved.tab_warnings) ? saved.tab_warnings : 0
         return { leftPage: saved.left_page === true }
       } catch (err) {
@@ -64,6 +71,7 @@ export default {
       try {
         localStorage.setItem(storageKey, JSON.stringify({
           answers: answers.value,
+          text_answers: textAnswers.value,
           tab_warnings: tabWarnings.value,
           left_page: leftPage
         }))
@@ -82,8 +90,13 @@ export default {
     }
 
     watch(answers, () => saveProgress(), { deep: true })
+    watch(textAnswers, () => saveProgress(), { deep: true })
     watch(tabWarnings, () => saveProgress())
-    const answeredCount = computed(() => Object.keys(answers.value).length)
+
+    const isOpen = (question) => question.question_type === 'open'
+    const isAnswered = (question) =>
+      isOpen(question) ? Boolean((textAnswers.value[question.id] || '').trim()) : Boolean(answers.value[question.id])
+    const answeredCount = computed(() => (exam.value?.questions || []).filter(isAnswered).length)
 
     const totalQuestions = computed(() => exam.value?.questions?.length || 0)
 
@@ -198,6 +211,7 @@ export default {
 
         const res = await submitExam(route.params.id, {
           answers: answers.value,
+          text_answers: textAnswers.value,
           tab_warnings: tabWarnings.value
         })
 
@@ -310,6 +324,9 @@ export default {
     return {
       exam,
       answers,
+      textAnswers,
+      isOpen,
+      isAnswered,
       result,
       submit,
       error,
@@ -435,6 +452,11 @@ export default {
           Test je automatski predat jer ste {{ MAX_WARNINGS }} puta napustili stranicu testa.
         </p>
         <div>Poeni: {{ result.score }} / {{ result.total }}</div>
+        <p v-if="result.needs_grading" class="mt-2 mb-0">
+          <i class="fa-solid fa-hourglass-half me-1"></i>
+          Odgovori na otvorena pitanja čekaju ocenu nastavnika. Poeni za sada važe samo za pitanja sa
+          ponuđenim odgovorima; konačan rezultat videćete u Mojim rezultatima posle ocenjivanja.
+        </p>
         <div>Upozorenja: {{ tabWarnings }}</div>
       </div>
 
@@ -452,9 +474,9 @@ export default {
 
               <span
                 class="badge"
-                :class="answers[question.id] ? 'bg-success' : 'bg-secondary'"
+                :class="isAnswered(question) ? 'bg-success' : 'bg-secondary'"
               >
-                {{ answers[question.id] ? 'Odgovoreno' : 'Bez odgovora' }}
+                {{ isAnswered(question) ? 'Odgovoreno' : 'Bez odgovora' }}
               </span>
             </div>
 
@@ -462,24 +484,41 @@ export default {
               {{ question.question_text }}
             </p>
 
-            <div
-              v-for="answer in question.answers"
-              :key="answer.id"
-              class="form-check border rounded p-3 mb-2"
-            >
-              <input
-                class="form-check-input ms-0 me-2"
-                type="radio"
-                :name="'question-' + question.id"
-                :value="answer.id"
-                v-model="answers[question.id]"
-                :disabled="isSubmitting"
-              />
-
-              <label class="form-check-label ms-2">
-                {{ answer.answer_text }}
+            <!-- otvoreno pitanje: student upisuje odgovor, nastavnik ga kasnije ocenjuje -->
+            <div v-if="isOpen(question)">
+              <label class="form-label small text-muted" :for="'text-answer-' + question.id">
+                Upiši odgovor (ocenjuje ga nastavnik posle predaje)
               </label>
+              <textarea
+                :id="'text-answer-' + question.id"
+                v-model="textAnswers[question.id]"
+                class="form-control"
+                rows="5"
+                maxlength="10000"
+                :disabled="isSubmitting"
+              ></textarea>
             </div>
+
+            <template v-else>
+              <div
+                v-for="answer in question.answers"
+                :key="answer.id"
+                class="form-check border rounded p-3 mb-2"
+              >
+                <input
+                  class="form-check-input ms-0 me-2"
+                  type="radio"
+                  :name="'question-' + question.id"
+                  :value="answer.id"
+                  v-model="answers[question.id]"
+                  :disabled="isSubmitting"
+                />
+
+                <label class="form-check-label ms-2">
+                  {{ answer.answer_text }}
+                </label>
+              </div>
+            </template>
           </div>
         </div>
 

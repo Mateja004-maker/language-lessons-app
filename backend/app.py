@@ -2334,7 +2334,8 @@ def get_exams():
                     ea.id AS attempt_id,
                     ea.score,
                     ea.total_points,
-                    ea.status AS attempt_status
+                    ea.status AS attempt_status,
+                    ea.needs_grading AS attempt_needs_grading
 
                 FROM exams e
 
@@ -2472,6 +2473,55 @@ def create_exam():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
     
+
+# ---------- Otvorena pitanja u testu (migracija 25) ----------
+# Vrsta pitanja u testu se odredjuje iz podataka, isto kao do sada (namerno BEZ
+# prompt_templates.detect_question_type, koji pripada AI modulu):
+#   mc          - ima ponudjene odgovore (exam_answers); boduje se odmah pri predaji;
+#   programming - nema ponudjene odgovore, ima test primere; u fazi 1 nije dozvoljeno u testu;
+#   open        - nema ni jedno ni drugo; student kuca tekst, nastavnik rucno ocenjuje.
+QUESTION_KIND_MC = "mc"
+QUESTION_KIND_OPEN = "open"
+QUESTION_KIND_PROGRAMMING = "programming"
+TEXT_ANSWER_MAX_CHARS = 10_000
+
+
+def exam_question_kinds(cursor, question_ids):
+    """{question_id: 'mc' | 'open' | 'programming'} za data pitanja. Samo cita."""
+    if not question_ids:
+        return {}
+    placeholders = ", ".join(["%s"] * len(question_ids))
+    cursor.execute(f"""
+        SELECT eq.id,
+               (SELECT COUNT(*) FROM exam_answers a WHERE a.question_id = eq.id) AS answer_count,
+               (SELECT COUNT(*) FROM exam_question_test_cases t WHERE t.question_id = eq.id) AS test_case_count
+        FROM exam_questions eq
+        WHERE eq.id IN ({placeholders})
+    """, tuple(question_ids))
+    kinds = {}
+    for row in cursor.fetchall():
+        if row["answer_count"] > 0:
+            kinds[row["id"]] = QUESTION_KIND_MC
+        elif row["test_case_count"] > 0:
+            kinds[row["id"]] = QUESTION_KIND_PROGRAMMING
+        else:
+            kinds[row["id"]] = QUESTION_KIND_OPEN
+    return kinds
+
+
+def recompute_attempt_grading(cursor, attempt_id):
+    """Posle ocene tekstualnog odgovora: score = zbir poena svih odgovora pokusaja,
+    needs_grading = 1 dok bar jedan tekstualni odgovor ceka ocenu. Commit radi pozivalac."""
+    cursor.execute("""
+        UPDATE exam_attempts ea
+        SET ea.score = (SELECT COALESCE(SUM(x.points_awarded), 0)
+                        FROM exam_attempt_answers x WHERE x.attempt_id = ea.id),
+            ea.needs_grading = EXISTS (SELECT 1 FROM exam_attempt_answers y
+                                       WHERE y.attempt_id = ea.id AND y.answer_id IS NULL
+                                         AND y.graded_at IS NULL)
+        WHERE ea.id = %s
+    """, (attempt_id,))
+
 
 @app.get("/api/exams/<int:exam_id>")
 @role_required(["TEACHER", "ADMIN", "STUDENT"])
@@ -2624,6 +2674,11 @@ def get_exam_details(exam_id):
                 """, (question["id"],))
 
             question["answers"] = cursor.fetchall()
+
+        # vrsta pitanja: mc (ponudjeni odgovori) / open (student kuca tekst) / programming
+        kinds = exam_question_kinds(cursor, [q["id"] for q in questions])
+        for question in questions:
+            question["question_type"] = kinds.get(question["id"], QUESTION_KIND_OPEN)
 
         cursor.close()
         conn.close()
@@ -3963,8 +4018,9 @@ def publish_exam(exam_id):
             conn.close()
             return jsonify({"message": "Exam published"}), 200
 
-        # Ista pravila kao canPublish u ExamDetailsView.vue: bar jedno pitanje,
-        # svako pitanje ima bar 2 odgovora i bar jedan tacan.
+        # Ista pravila kao canPublish u ExamDetailsView.vue: bar jedno pitanje;
+        # MC pitanje ima bar 2 odgovora i bar jedan tacan (kao ranije); otvoreno
+        # pitanje (bez ponudjenih odgovora i test primera) je dozvoljeno, programsko jos nije.
         cursor.execute("""
             SELECT
                 eq.id,
@@ -3985,7 +4041,19 @@ def publish_exam(exam_id):
             conn.close()
             return jsonify({"error": "Test nema nijedno pitanje"}), 400
 
+        kinds = exam_question_kinds(cursor, [q["id"] for q in questions])
         for question in questions:
+            kind = kinds.get(question["id"])
+            if kind == QUESTION_KIND_OPEN:
+                continue
+            if kind == QUESTION_KIND_PROGRAMMING:
+                cursor.close()
+                conn.close()
+                return jsonify({
+                    "error": f"Pitanje {question['id']} ('{question['question_text']}') je programski zadatak; "
+                             "programski zadaci još ne mogu da budu u testu",
+                    "question_id": question["id"],
+                }), 400
             if question["answer_count"] < 2:
                 cursor.close()
                 conn.close()
@@ -4327,6 +4395,25 @@ def submit_exam(exam_id):
         if isinstance(tab_warnings, bool) or not isinstance(tab_warnings, int) or not 0 <= tab_warnings <= MAX_TAB_WARNINGS:
             return jsonify({"error": f"tab_warnings mora biti ceo broj od 0 do {MAX_TAB_WARNINGS}"}), 400
 
+        # Tekstualni odgovori na otvorena pitanja: poseban, neobavezan kljuc, da bi
+        # "answers" (ponudjeni odgovori) ostao potpuno isti kao ranije.
+        text_answers_raw = data.get("text_answers", {})
+        if text_answers_raw is None:
+            text_answers_raw = {}
+        if not isinstance(text_answers_raw, dict):
+            return jsonify({"error": "text_answers mora biti objekat {question_id: tekst}"}), 400
+        text_answers = {}
+        for question_key, text_value in text_answers_raw.items():
+            question_id = _parse_int_id(question_key)
+            if question_id is None or not isinstance(text_value, str):
+                return jsonify({"error": "Ključevi u text_answers moraju biti celi brojevi, a vrednosti tekst"}), 400
+            if len(text_value) > TEXT_ANSWER_MAX_CHARS:
+                return jsonify({"error": f"Odgovor na pitanje {question_id} može imati najviše {TEXT_ANSWER_MAX_CHARS} znakova"}), 400
+            if question_id in answers:
+                return jsonify({"error": f"Pitanje {question_id} ne može imati i izabran i upisan odgovor"}), 400
+            if text_value.strip():  # prazan tekst = bez odgovora (0 poena, ne ceka ocenu)
+                text_answers[question_id] = text_value.strip()
+
         # Provera da li je student već završio ovaj test
         cursor.execute("""
             SELECT id
@@ -4381,6 +4468,23 @@ def submit_exam(exam_id):
                 score += question["points"]
 
             graded.append((question_id, answer_id, is_correct, points_awarded))
+
+        # Tekstualni odgovor: pitanje mora biti u ovom testu i otvoreno (bez ponudjenih
+        # odgovora i bez test primera); upisuje se sa 0 poena i ceka ocenu nastavnika.
+        if text_answers:
+            placeholders = ", ".join(["%s"] * len(text_answers))
+            cursor.execute(f"""
+                SELECT question_id FROM exam_test_questions
+                WHERE exam_id = %s AND question_id IN ({placeholders})
+            """, (exam_id, *text_answers))
+            in_exam = {row["question_id"] for row in cursor.fetchall()}
+            kinds = exam_question_kinds(cursor, list(text_answers))
+            for question_id in text_answers:
+                if question_id not in in_exam:
+                    return jsonify({"error": f"Pitanje {question_id} nije u ovom testu"}), 400
+                if kinds.get(question_id) != QUESTION_KIND_OPEN:
+                    return jsonify({"error": f"Pitanje {question_id} nije otvoreno pitanje, pa ne prima upisan odgovor"}), 400
+        needs_grading = 1 if text_answers else 0
 
         cursor.execute("""
             SELECT COALESCE(SUM(eq.points), 0) AS total
@@ -4437,6 +4541,13 @@ def submit_exam(exam_id):
                     points_awarded
                 ))
 
+            for question_id, text_value in text_answers.items():
+                cursor.execute("""
+                    INSERT INTO exam_attempt_answers
+                    (attempt_id, question_id, answer_id, answer_text, is_correct, points_awarded, graded_at)
+                    VALUES (%s, %s, NULL, %s, 0, 0, NULL)
+                """, (attempt_id, question_id, text_value))
+
             # Završavanje attempt-a
             cursor.execute("""
                 UPDATE exam_attempts
@@ -4445,12 +4556,14 @@ def submit_exam(exam_id):
                     score = %s,
                     total_points = %s,
                     status = 'COMPLETED',
-                    tab_warnings = %s
+                    tab_warnings = %s,
+                    needs_grading = %s
                 WHERE id = %s
             """, (
                 score,
                 total,
                 tab_warnings,
+                needs_grading,
                 attempt_id
             ))
 
@@ -4465,11 +4578,15 @@ def submit_exam(exam_id):
             conn.rollback()
             raise
 
-        return jsonify({
+        body = {
             "attempt_id": attempt_id,
             "score": score,
             "total": total
-        }), 200
+        }
+        if needs_grading:
+            # samo kad ima tekstualnih odgovora; odgovor za MC test ostaje isti kao ranije
+            body["needs_grading"] = True
+        return jsonify(body), 200
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -4510,6 +4627,7 @@ def get_exam_results(exam_id):
                 ea.total_points AS total,
                 ea.submitted_at,
                 ea.status,
+                ea.needs_grading,
                 ea.tab_warnings,
                 u.display_name,
                 u.email
@@ -4577,7 +4695,8 @@ def get_exam_question_stats(exam_id):
             cursor.execute("""
                 SELECT eaa.question_id,
                        COUNT(*) AS answered,
-                       COALESCE(SUM(eaa.is_correct = 1), 0) AS correct
+                       COALESCE(SUM(eaa.is_correct = 1), 0) AS correct,
+                       COALESCE(SUM(eaa.answer_id IS NULL AND eaa.graded_at IS NOT NULL), 0) AS graded
                 FROM exam_attempt_answers eaa
                 JOIN exam_attempts ea ON ea.id = eaa.attempt_id
                 WHERE ea.exam_id = %s AND ea.status = 'COMPLETED'
@@ -4605,11 +4724,14 @@ def get_exam_question_stats(exam_id):
                     "is_correct": bool(row["is_correct"]),
                     "chosen": int(row["chosen"]),
                 })
+
+            kinds = exam_question_kinds(cursor, [q["question_id"] for q in questions])
         finally:
             cursor.close()
             conn.close()
 
         result = []
+        pending_answers = 0
         for q in questions:
             counts_row = counts_by_question.get(q["question_id"]) or {}
             answered = int(counts_row.get("answered") or 0)
@@ -4617,23 +4739,155 @@ def get_exam_question_stats(exam_id):
             answers = answers_by_question.get(q["question_id"], [])
             wrong = [a for a in answers if not a["is_correct"] and a["chosen"] > 0]
             most_common_wrong = max(wrong, key=lambda a: (a["chosen"], -a["answer_id"])) if wrong else None
-            result.append({
+            kind = kinds.get(q["question_id"], QUESTION_KIND_OPEN)
+            item = {
                 "question_id": q["question_id"],
                 "order_no": q["order_no"],
                 "question_text": q["question_text"],
                 "points": q["points"],
+                "question_type": kind,
                 "attempts": attempts,
                 "answered": answered,
                 "correct": correct,
                 "correct_pct": round(correct / attempts * 100, 1) if attempts else None,
                 "answers": answers,
                 "most_common_wrong": most_common_wrong,
-            })
+            }
+            if kind != QUESTION_KIND_MC:
+                # upisani odgovori: odgovorilo / ocenjeno. correct_pct ostaje kao ranije
+                # (puni poeni / pokusaji); frontend ga ne prikazuje dok ima neocenjenih.
+                graded = int(counts_row.get("graded") or 0)
+                item["graded"] = graded
+                item["pending"] = answered - graded
+                pending_answers += answered - graded
+            result.append(item)
 
-        return jsonify({"exam_id": exam_id, "attempts": attempts, "questions": result}), 200
+        return jsonify({"exam_id": exam_id, "attempts": attempts, "questions": result,
+                        "pending_answers": pending_answers}), 200
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@app.get("/api/exams/<int:exam_id>/grading") #upisani odgovori na otvorena pitanja, za rucno ocenjivanje
+@role_required(["TEACHER", "ADMIN"])
+def get_exam_grading(exam_id):
+    """Pitanja testa bez ponudjenih odgovora i upisani odgovori studenata (samo
+    COMPLETED pokusaji): prvo oni koji cekaju ocenu. TEACHER samo za svoj predmet."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT id, title, subject_id FROM exams WHERE id = %s", (exam_id,))
+        exam = cursor.fetchone()
+        if not exam:
+            return jsonify({"error": "Test ne postoji"}), 404
+        if get_jwt().get("role") == "TEACHER" and not user_has_subject(
+                int(get_jwt_identity()), exam["subject_id"], "TEACHER"):
+            return jsonify({"error": "Možete da ocenjujete samo testove svojih predmeta"}), 403
+
+        cursor.execute("""
+            SELECT etq.question_id, etq.order_no, eq.question_text, eq.points
+            FROM exam_test_questions etq
+            JOIN exam_questions eq ON eq.id = etq.question_id
+            WHERE etq.exam_id = %s
+            ORDER BY etq.order_no ASC, etq.question_id ASC
+        """, (exam_id,))
+        questions = cursor.fetchall()
+        kinds = exam_question_kinds(cursor, [q["question_id"] for q in questions])
+        questions = [q for q in questions if kinds.get(q["question_id"]) != QUESTION_KIND_MC]
+
+        cursor.execute("""
+            SELECT eaa.id AS attempt_answer_id, eaa.attempt_id, eaa.question_id, eaa.answer_text,
+                   eaa.points_awarded, eaa.graded_at, ea.submitted_at,
+                   u.display_name AS student_name, u.email AS student_email
+            FROM exam_attempt_answers eaa
+            JOIN exam_attempts ea ON ea.id = eaa.attempt_id
+            JOIN users u ON u.id = ea.student_id
+            WHERE ea.exam_id = %s AND ea.status = 'COMPLETED' AND eaa.answer_id IS NULL
+            ORDER BY (eaa.graded_at IS NOT NULL) ASC, ea.submitted_at ASC, eaa.id ASC
+        """, (exam_id,))
+        by_question = {}
+        pending = 0
+        for row in cursor.fetchall():
+            row["graded"] = row["graded_at"] is not None
+            pending += 0 if row["graded"] else 1
+            by_question.setdefault(row["question_id"], []).append(row)
+
+        for q in questions:
+            q["question_type"] = kinds.get(q["question_id"])
+            q["answers"] = by_question.get(q["question_id"], [])
+
+        return jsonify({"exam_id": exam_id, "title": exam["title"], "pending_answers": pending,
+                        "questions": questions}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@app.put("/api/attempt-answers/<int:attempt_answer_id>/grade") #rucna ocena upisanog odgovora
+@role_required(["TEACHER", "ADMIN"])
+def grade_attempt_answer(attempt_answer_id):
+    """Telo: {"points": ceo broj od 0 do poena pitanja}. Ocena se moze promeniti
+    ponovnim slanjem. U istoj transakciji se ponovo racuna score pokusaja i
+    needs_grading (recompute_attempt_grading); red pokusaja se zakljucava, pa dva
+    istovremena ocenjivanja istog pokusaja ne mogu da daju pogresan zbir."""
+    data = request.get_json(silent=True)
+    points = data.get("points") if isinstance(data, dict) else None
+    if isinstance(points, bool) or not isinstance(points, int):
+        return jsonify({"error": "points mora biti ceo broj"}), 400
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT eaa.id, eaa.attempt_id, eaa.answer_id, eaa.answer_text,
+                   eq.points AS max_points, ea.status, e.subject_id
+            FROM exam_attempt_answers eaa
+            JOIN exam_attempts ea ON ea.id = eaa.attempt_id
+            JOIN exams e ON e.id = ea.exam_id
+            JOIN exam_questions eq ON eq.id = eaa.question_id
+            WHERE eaa.id = %s
+        """, (attempt_answer_id,))
+        row = cursor.fetchone()
+        if not row:
+            return jsonify({"error": "Odgovor ne postoji"}), 404
+        if get_jwt().get("role") == "TEACHER" and not user_has_subject(
+                int(get_jwt_identity()), row["subject_id"], "TEACHER"):
+            return jsonify({"error": "Možete da ocenjujete samo testove svojih predmeta"}), 403
+        if row["answer_id"] is not None or row["answer_text"] is None:
+            return jsonify({"error": "Ručno se ocenjuju samo upisani odgovori na otvorena pitanja"}), 400
+        if row["status"] != "COMPLETED":
+            return jsonify({"error": "Pokušaj još nije predat"}), 400
+        if not 0 <= points <= row["max_points"]:
+            return jsonify({"error": f"Poeni moraju biti od 0 do {row['max_points']}"}), 400
+
+        cursor.execute("SELECT id FROM exam_attempts WHERE id = %s FOR UPDATE", (row["attempt_id"],))
+        cursor.fetchone()
+        cursor.execute("""
+            UPDATE exam_attempt_answers
+            SET points_awarded = %s, is_correct = %s, graded_at = NOW()
+            WHERE id = %s
+        """, (points, 1 if points == row["max_points"] else 0, attempt_answer_id))
+        recompute_attempt_grading(cursor, row["attempt_id"])
+        cursor.execute("SELECT score, total_points, needs_grading FROM exam_attempts WHERE id = %s", (row["attempt_id"],))
+        attempt = cursor.fetchone()
+        conn.commit()
+        return jsonify({
+            "attempt_answer_id": attempt_answer_id,
+            "points": points,
+            "attempt_id": row["attempt_id"],
+            "score": attempt["score"],
+            "total": attempt["total_points"],
+            "needs_grading": bool(attempt["needs_grading"]),
+        }), 200
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"error": str(e)}), 500
+    finally:
+        cursor.close()
+        conn.close()
 
 
 @app.get("/api/exams/<int:exam_id>/results/export") #export u excel
@@ -4674,6 +4928,7 @@ def export_exam_results(exam_id):
                 ea.total_points AS total,
                 ea.submitted_at,
                 ea.status,
+                ea.needs_grading,
                 ea.tab_warnings,
                 u.display_name,
                 u.email
@@ -4708,7 +4963,11 @@ def export_exam_results(exam_id):
             score = r["score"] or 0
             total = r["total"] or 0
             percentage = round((score / total) * 100, 2) if total > 0 else 0
-            passed_status = "Passed" if total > 0 and score >= total * 0.5 else "Failed"
+            # otvoreni odgovori koji cekaju ocenu: rezultat jos nije konacan
+            if r.get("needs_grading"):
+                passed_status = "Čeka ocenu"
+            else:
+                passed_status = "Passed" if total > 0 and score >= total * 0.5 else "Failed"
 
             ws.append([
                 r["display_name"],
@@ -4767,6 +5026,7 @@ def get_my_results():
                 ea.total_points AS total,
                 ea.submitted_at,
                 ea.status,
+                ea.needs_grading,
                 e.title
             FROM exam_attempts ea
             JOIN exams e ON ea.exam_id = e.id
@@ -4799,7 +5059,7 @@ def get_my_result_detail(attempt_id):
         # i prosao je close_at testa (test bez close_at: odmah posle predaje).
         cursor.execute("""
             SELECT ea.id, ea.exam_id, ea.student_id, ea.score, ea.total_points AS total,
-                   ea.submitted_at, ea.status, e.title,
+                   ea.submitted_at, ea.status, ea.needs_grading, e.title,
                    e.show_correct_answers, e.close_at,
                    (e.show_correct_answers = 1 AND (e.close_at IS NULL OR NOW() > e.close_at))
                        AS correct_answers_visible
@@ -4823,8 +5083,10 @@ def get_my_result_detail(attempt_id):
         # na koja student nije odgovorio.
         cursor.execute("""
             SELECT etq.question_id, etq.order_no, eq.question_text, eq.points, eq.teacher_explanation,
-                   eaa.answer_id, chosen.answer_text AS student_answer_text,
-                   eaa.is_correct, eaa.points_awarded
+                   eaa.answer_id,
+                   COALESCE(chosen.answer_text, eaa.answer_text) AS student_answer_text,
+                   eaa.is_correct, eaa.points_awarded,
+                   eaa.id AS attempt_answer_id, eaa.graded_at
             FROM exam_test_questions etq
             JOIN exam_questions eq ON eq.id = etq.question_id
             LEFT JOIN exam_attempt_answers eaa
@@ -4872,12 +5134,25 @@ def get_my_result_detail(attempt_id):
             for row in cursor.fetchall():
                 correct_by_question.setdefault(row["question_id"], []).append(row["answer_text"])
 
+        kinds = exam_question_kinds(cursor, question_ids)
+
         cursor.close()
         conn.close()
 
         for q in questions:
-            q["answered"] = q["answer_id"] is not None
-            q["is_correct"] = bool(q["is_correct"]) if q["answered"] else None
+            q["question_type"] = kinds.get(q["question_id"], QUESTION_KIND_OPEN)
+            if q["question_type"] == QUESTION_KIND_MC:
+                # ponudjeni odgovori: isto kao ranije
+                q["answered"] = q["answer_id"] is not None
+                q["is_correct"] = bool(q["is_correct"]) if q["answered"] else None
+                q["pending"] = False
+            else:
+                # upisan odgovor: ceka ocenu dok nastavnik ne upise poene
+                q["answered"] = q["attempt_answer_id"] is not None
+                q["pending"] = q["answered"] and q["graded_at"] is None
+                q["is_correct"] = bool(q["is_correct"]) if q["answered"] and not q["pending"] else None
+            del q["attempt_answer_id"]
+            del q["graded_at"]
             explanation = explanation_by_question.get(q["question_id"])
             q["explanation_artifact_id"] = explanation["artifact_id"] if explanation else None
             q["explanation_mode"] = explanation["mode"] if explanation else None
@@ -4888,6 +5163,7 @@ def get_my_result_detail(attempt_id):
         # Studentu se ne salje sirovo podesavanje; samo da li su tacni odgovori
         # vidljivi, a ako su ukljuceni ali test jos nije zatvoren - od kada.
         attempt["correct_answers_visible"] = correct_answers_visible
+        attempt["needs_grading"] = bool(attempt["needs_grading"])
         attempt["correct_answers_from"] = (
             attempt["close_at"]
             if attempt["show_correct_answers"] == 1 and not correct_answers_visible and attempt["close_at"] else None

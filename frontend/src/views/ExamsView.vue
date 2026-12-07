@@ -113,11 +113,8 @@
                     {{ exam.score }} / {{ exam.total_points }}
                   </div>
 
-                  <span
-                    class="badge"
-                    :class="isPassed(exam) ? 'bg-success' : 'bg-danger'"
-                  >
-                    {{ isPassed(exam) ? 'Položeno' : 'Nije položeno' }}
+                  <span class="badge" :class="statusOf(exam).cls">
+                    {{ statusOf(exam).label }}
                   </span>
                 </div>
 
@@ -252,6 +249,7 @@
 import PageHeader from '@/components/PageHeader.vue'
 import { getExams, deleteExam, getSubjects } from '@/services/api'
 import { formatDbDate } from '@/services/explanationHelpers'
+import { resultStatus } from '@/services/resultStatus'
 import AppIllustration from '@/components/AppIllustration.vue'
 
 export default {
@@ -300,8 +298,9 @@ export default {
       return formatDbDate(dateString)
     },
 
-    isPassed(exam) {
-      return exam.total_points > 0 && exam.score >= exam.total_points * 0.5
+    // Položeno / Nije položeno / Čeka ocenu (zajednicko pravilo za sve ekrane)
+    statusOf(exam) {
+      return resultStatus({ score: exam.score, total: exam.total_points, needsGrading: exam.attempt_needs_grading })
     },
     async deleteExamClick(exam) {
       if (!confirm(`Da li sigurno želiš da obrišeš test "${exam.title}"?`)) {

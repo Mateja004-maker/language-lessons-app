@@ -2,6 +2,7 @@
 import PageHeader from '@/components/PageHeader.vue'
 import { ref, onMounted } from 'vue'
 import { getMyResults } from '@/services/api'
+import { resultStatus } from '@/services/resultStatus'
 import AppIllustration from '@/components/AppIllustration.vue'
 
 export default {
@@ -24,7 +25,10 @@ export default {
 
     onMounted(loadResults)
 
-    return { results, loading }
+    // Položeno / Nije položeno / Čeka ocenu (zajednicko pravilo za sve ekrane)
+    const statusOf = (r) => resultStatus({ score: r.score, total: r.total, needsGrading: r.needs_grading })
+
+    return { results, loading, statusOf }
   }
 }
 </script>
@@ -61,11 +65,9 @@ export default {
             <td class="text-muted">{{ r.total }}</td>
 
             <td>
-              <span
-                class="badge status-badge"
-                :class="r.score >= r.total * 0.5 ? 'bg-success' : 'bg-danger'"
-              >
-                {{ r.score >= r.total * 0.5 ? 'Položeno' : 'Nije položeno' }}
+              <span class="badge status-badge" :class="statusOf(r).cls">
+                <i class="fa-solid me-1" :class="statusOf(r).icon"></i>
+                {{ statusOf(r).label }}
               </span>
             </td>
 

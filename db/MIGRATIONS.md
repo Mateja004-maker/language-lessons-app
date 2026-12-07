@@ -35,6 +35,9 @@ Posle migracije 20 `schema.sql` je ponovo izvučen; razlika je samo `lessons.lan
 Posle migracije 21 `schema.sql` je ponovo izvučen; razlika je samo `lessons.area_id` (kolona, indeks, strani ključ).
 Posle migracije 23 `schema.sql` je ponovo izvučen; razlika je samo `exams.show_correct_answers` (kolona).
 Posle migracije 24 `schema.sql` je ponovo izvučen; razlika je samo `exam_questions.teacher_explanation` (kolona).
+Migracija 25 je proverena na probnoj bazi (učitan `schema.sql`, migracija pokrenuta dva puta); `schema.sql` je
+usklađen prema izlazu mysqldump-a (`exam_attempt_answers.answer_id` NULL, `answer_text`, `graded_at`,
+`exam_attempts.needs_grading`).
 
 Kada se šema promeni, `schema.sql` se ponovo izvlači iz baze:
 `mysqldump --no-data --skip-comments --skip-dump-date --skip-add-drop-table`.
@@ -81,6 +84,7 @@ Pravila:
 | 22 | `migration_manual_solution_accuracy.sql` | menja samo podatke: kriterijum `tacnost_resenja` (0/1, `applies_to='explanation_open_b'`) za režim B bez mehaničke provere; isti red je u `reference_data.sql`, pa se `schema.sql` ne osvežava; može da se pokrene ponovo | 7 |
 | 23 | `migration_exams_show_correct_answers.sql` | `exams.show_correct_answers` TINYINT(1) NOT NULL DEFAULT 0: student posle zatvaranja testa vidi tačne odgovore; postojeći testovi dobijaju 0; može da se pokrene ponovo | 10 |
 | 24 | `migration_exam_questions_teacher_explanation.sql` | `exam_questions.teacher_explanation` TEXT NULL (objašnjenje nastavnika, student ga vidi posle predaje; ne ulazi u eksperiment); postojeća pitanja ostaju bez objašnjenja; može da se pokrene ponovo | 8 |
+| 25 | `migration_open_question_answers.sql` | otvorena pitanja u testu: `exam_attempt_answers.answer_id` NULL-dozvoljen, `answer_text`, `graded_at`; `exam_attempts.needs_grading`; postojeći redovi ostaju isti; može da se pokrene ponovo; rollback samo ako nema upisanih odgovora (vidi komentar) | — |
 
 Redosled prati datume kada su fajlovi dodati u git, uz jedan izuzetak: broj 5
 (`ai_generation_base_VERIFIED`) je u git dodat tek 2026-09-02. Tada je zapisana
