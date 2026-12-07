@@ -235,16 +235,21 @@ CREATE TABLE `exam_attempt_answers` (
   `question_id` bigint(20) unsigned NOT NULL,
   `answer_id` bigint(20) unsigned DEFAULT NULL,
   `answer_text` text DEFAULT NULL,
+  `answer_language` varchar(20) DEFAULT NULL,
   `is_correct` tinyint(1) NOT NULL DEFAULT 0,
   `points_awarded` int(11) NOT NULL DEFAULT 0,
   `graded_at` timestamp NULL DEFAULT NULL,
+  `grader_comment` text DEFAULT NULL,
+  `graded_by` bigint(20) unsigned DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `attempt_id` (`attempt_id`),
   KEY `question_id` (`question_id`),
   KEY `answer_id` (`answer_id`),
+  KEY `fk_exam_attempt_answers_graded_by` (`graded_by`),
   CONSTRAINT `exam_attempt_answers_ibfk_1` FOREIGN KEY (`attempt_id`) REFERENCES `exam_attempts` (`id`) ON DELETE CASCADE,
   CONSTRAINT `exam_attempt_answers_ibfk_2` FOREIGN KEY (`question_id`) REFERENCES `exam_questions` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `exam_attempt_answers_ibfk_3` FOREIGN KEY (`answer_id`) REFERENCES `exam_answers` (`id`) ON DELETE CASCADE
+  CONSTRAINT `exam_attempt_answers_ibfk_3` FOREIGN KEY (`answer_id`) REFERENCES `exam_answers` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_exam_attempt_answers_graded_by` FOREIGN KEY (`graded_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
