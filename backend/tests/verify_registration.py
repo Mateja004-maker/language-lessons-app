@@ -92,13 +92,13 @@ def main():
 
         # --- ostale greške nepromenjene ---
         code, body = register("unknown", role="SUPERUSER")
-        record("nepoznata uloga", "400 Invalid role", f"{code} {body.get('error')}", code == 400 and body.get("error") == "Invalid role")
+        record("nepoznata uloga", "400 Nepoznata uloga", f"{code} {body.get('error')}", code == 400 and body.get("error") == "Nepoznata uloga")
         code, body = register("nopass", password="")
-        record("bez lozinke", "400 Email and password required", f"{code} {body.get('error')}",
-               code == 400 and body.get("error") == "Email and password required")
+        record("bez lozinke", "400 Email i lozinka su obavezni", f"{code} {body.get('error')}",
+               code == 400 and body.get("error") == "Email i lozinka su obavezni")
         code, body = register("student", role="STUDENT")
-        record("isti email ponovo", "409 Email already exists", f"{code} {body.get('error')}",
-               code == 409 and body.get("error") == "Email already exists")
+        record("isti email ponovo", "409 Nalog sa ovim email-om već postoji", f"{code} {body.get('error')}",
+               code == 409 and body.get("error") == "Nalog sa ovim email-om već postoji")
 
         # --- odobravanje nepromenjeno: neaktivan -> 403, posle odobrenja ADMIN-a -> 200 ---
         login = {"email": email("teacher"), "password": PASSWORD}

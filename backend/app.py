@@ -603,10 +603,10 @@ def register():
     role_name = (data.get("role") or "STUDENT").strip().upper()
 
     if not email or not password:
-        return jsonify({"error": "Email and password required"}), 400
+        return jsonify({"error": "Email i lozinka su obavezni"}), 400
 
     if role_name not in ("ADMIN", "TEACHER", "STUDENT"):
-        return jsonify({"error": "Invalid role"}), 400
+        return jsonify({"error": "Nepoznata uloga"}), 400
 
     # Javna registracija sme samo uloge sa ekrana za registraciju; ADMIN nalog pravi
     # postojeći admin (POST /api/users) ili se prvi admin postavlja u bazi (README).
@@ -625,13 +625,13 @@ def register():
         if not role_row:
             cur.close()
             conn.close()
-            return jsonify({"error": "Role not found in DB"}), 400
+            return jsonify({"error": "Uloga ne postoji u bazi"}), 400
 
         cur.execute("SELECT id FROM users WHERE email = %s", (email,))
         if cur.fetchone():
             cur.close()
             conn.close()
-            return jsonify({"error": "Email already exists"}), 409
+            return jsonify({"error": "Nalog sa ovim email-om već postoji"}), 409
 
         pw_hash = generate_password_hash(password)
 
@@ -661,7 +661,7 @@ def login():
     password = data.get("password") or ""
 
     if not email or not password:
-        return jsonify({"error": "Email and password required"}), 400
+        return jsonify({"error": "Email i lozinka su obavezni"}), 400
 
     try:
         conn = get_db_connection()
@@ -683,10 +683,10 @@ def login():
         conn.close()
 
         if not user or not check_password_hash(user["password_hash"], password):
-            return jsonify({"error": "Invalid credentials"}), 401
+            return jsonify({"error": "Pogrešan email ili lozinka"}), 401
 
         if int(user.get("is_active", 1)) != 1:
-            return jsonify({"error": "User account is inactive"}), 403
+            return jsonify({"error": "Nalog nije aktivan"}), 403
         
         #Kreiranje JWT tokena
         access_token = create_access_token(
@@ -779,7 +779,7 @@ def add_language():
     name = (data.get("name") or "").strip()
 
     if not code or not name:
-        return jsonify({"error": "code and name required"}), 400
+        return jsonify({"error": "Kod i naziv su obavezni"}), 400
 
     try:
         has_is_active = column_exists("languages", "is_active")
@@ -857,7 +857,7 @@ def delete_language(language_id):
             cur2.close()
             cur.close()
             conn.close()
-            return jsonify({"error": "Language not found"}), 404
+            return jsonify({"error": "Jezik ne postoji"}), 404
 
         cur2.close()
         cur.close()
@@ -1044,7 +1044,7 @@ def list_areas(subject_id):
         if not cur.fetchone():
             cur.close()
             conn.close()
-            return jsonify({"error": "Subject not found"}), 404
+            return jsonify({"error": "Predmet ne postoji"}), 404
 
         cur.execute(
             "SELECT id, subject_id, name FROM areas WHERE subject_id = %s ORDER BY name ASC",
@@ -1065,7 +1065,7 @@ def add_area(subject_id):
     name = (data.get("name") or "").strip()
 
     if not name:
-        return jsonify({"error": "Name is required"}), 400
+        return jsonify({"error": "Naziv je obavezan"}), 400
 
     try:
         conn = get_db_connection()
@@ -1075,7 +1075,7 @@ def add_area(subject_id):
         if not cur.fetchone():
             cur.close()
             conn.close()
-            return jsonify({"error": "Subject not found"}), 404
+            return jsonify({"error": "Predmet ne postoji"}), 404
 
         cur.execute(
             "SELECT id FROM areas WHERE subject_id = %s AND name = %s",
@@ -1084,7 +1084,7 @@ def add_area(subject_id):
         if cur.fetchone():
             cur.close()
             conn.close()
-            return jsonify({"error": "Area already exists for this subject"}), 409
+            return jsonify({"error": "Oblast sa tim nazivom već postoji u ovom predmetu"}), 409
 
         cur2 = conn.cursor()
         cur2.execute(
@@ -1115,7 +1115,7 @@ def list_bank_questions(subject_id):
         if not cur.fetchone():
             cur.close()
             conn.close()
-            return jsonify({"error": "Subject not found"}), 404
+            return jsonify({"error": "Predmet ne postoji"}), 404
 
         area_id_raw = request.args.get("area_id")
         area_id = None
@@ -1125,7 +1125,7 @@ def list_bank_questions(subject_id):
             except ValueError:
                 cur.close()
                 conn.close()
-                return jsonify({"error": "Invalid area_id"}), 400
+                return jsonify({"error": "Neispravan area_id"}), 400
 
         if area_id is not None:
             cur.execute(
@@ -1178,7 +1178,7 @@ def add_bank_question(subject_id):
     area_id = data.get("area_id") or None
 
     if not question_text:
-        return jsonify({"error": "Question text is required"}), 400
+        return jsonify({"error": "Tekst pitanja je obavezan"}), 400
 
     try:
         conn = get_db_connection()
@@ -1188,7 +1188,7 @@ def add_bank_question(subject_id):
         if not cur.fetchone():
             cur.close()
             conn.close()
-            return jsonify({"error": "Subject not found"}), 404
+            return jsonify({"error": "Predmet ne postoji"}), 404
 
         if area_id is not None:
             cur.execute("SELECT subject_id FROM areas WHERE id = %s", (area_id,))
@@ -1196,12 +1196,12 @@ def add_bank_question(subject_id):
             if not area_row:
                 cur.close()
                 conn.close()
-                return jsonify({"error": "Selected area does not exist"}), 400
+                return jsonify({"error": "Izabrana oblast ne postoji"}), 400
 
             if area_row["subject_id"] != subject_id:
                 cur.close()
                 conn.close()
-                return jsonify({"error": "Selected area does not belong to this subject"}), 400
+                return jsonify({"error": "Izabrana oblast ne pripada ovom predmetu"}), 400
 
         cur2 = conn.cursor()
         cur2.execute(
@@ -1243,10 +1243,10 @@ def create_user():
     subject_ids = data.get("subject_ids") or []
 
     if not email or not password:
-        return jsonify({"error": "Email and password required"}), 400
+        return jsonify({"error": "Email i lozinka su obavezni"}), 400
 
     if role_name not in ("TEACHER", "STUDENT"):
-        return jsonify({"error": "Role must be TEACHER or STUDENT"}), 400
+        return jsonify({"error": "Uloga mora biti TEACHER ili STUDENT"}), 400
 
     try:
         conn = get_db_connection()
@@ -1257,20 +1257,20 @@ def create_user():
         if not role_row:
             cur.close()
             conn.close()
-            return jsonify({"error": "Role not found"}), 400
+            return jsonify({"error": "Uloga ne postoji"}), 400
 
         cur.execute("SELECT id FROM users WHERE email = %s", (email,))
         if cur.fetchone():
             cur.close()
             conn.close()
-            return jsonify({"error": "Email already exists"}), 409
+            return jsonify({"error": "Nalog sa ovim email-om već postoji"}), 409
 
         if learning_language_id:
             cur.execute("SELECT id FROM languages WHERE id = %s", (learning_language_id,))
             if not cur.fetchone():
                 cur.close()
                 conn.close()
-                return jsonify({"error": "Selected language does not exist"}), 400
+                return jsonify({"error": "Izabrani jezik ne postoji"}), 400
 
         if subject_ids:
             placeholders = ", ".join(["%s"] * len(subject_ids))
@@ -1279,7 +1279,7 @@ def create_user():
             if found_ids != {int(s) for s in subject_ids}:
                 cur.close()
                 conn.close()
-                return jsonify({"error": "One or more selected subjects do not exist"}), 400
+                return jsonify({"error": "Jedan ili više izabranih predmeta ne postoje"}), 400
 
         pw_hash = generate_password_hash(password)
 
@@ -1347,7 +1347,7 @@ def get_profile():
         conn.close()
 
         if not row:
-            return jsonify({"error": "User not found"}), 404
+            return jsonify({"error": "Korisnik ne postoji"}), 404
 
         row["subjects"] = get_user_subject_ids(user_id, row["role"])
 
@@ -1377,7 +1377,7 @@ def update_profile():
             if not cur.fetchone():
                 cur.close()
                 conn.close()
-                return jsonify({"error": "Selected language does not exist"}), 400
+                return jsonify({"error": "Izabrani jezik ne postoji"}), 400
 
         cur2 = conn.cursor()
         cur2.execute(
@@ -1409,15 +1409,15 @@ def upload_profile_image():
         user_id = get_jwt_identity()
 
         if "image" not in request.files:
-            return jsonify({"error": "No image uploaded"}), 400
+            return jsonify({"error": "Slika nije poslata"}), 400
 
         image = request.files["image"]
 
         if image.filename == "":
-            return jsonify({"error": "No selected file"}), 400
+            return jsonify({"error": "Fajl nije izabran"}), 400
 
         if not allowed_image(image.filename):
-            return jsonify({"error": "Only png, jpg, jpeg and webp images are allowed"}), 400
+            return jsonify({"error": "Dozvoljene su samo slike png, jpg, jpeg i webp"}), 400
 
         original_filename = secure_filename(image.filename)
         extension = original_filename.rsplit(".", 1)[1].lower()
@@ -1503,7 +1503,7 @@ def approve_user(user_id):
         if cur.rowcount == 0:
             cur.close()
             conn.close()
-            return jsonify({"error": "User not found"}), 404
+            return jsonify({"error": "Korisnik ne postoji"}), 404
 
         cur.close()
         conn.close()
@@ -1541,7 +1541,7 @@ def delete_user(user_id):
         if not user_row:
             cur.close()
             conn.close()
-            return jsonify({"error": "User not found"}), 404
+            return jsonify({"error": "Korisnik ne postoji"}), 404
 
         if user_row["role"] == "ADMIN":
             cur.close()
@@ -1587,13 +1587,13 @@ def update_user_subjects(user_id):
         if not user_row:
             cur.close()
             conn.close()
-            return jsonify({"error": "User not found"}), 404
+            return jsonify({"error": "Korisnik ne postoji"}), 404
 
         table, id_column = _subject_table_and_column(user_row["role"])
         if not table:
             cur.close()
             conn.close()
-            return jsonify({"error": "Subjects can be assigned only to TEACHER or STUDENT accounts"}), 400
+            return jsonify({"error": "Predmeti se dodeljuju samo nalozima TEACHER ili STUDENT"}), 400
 
         if subject_ids:
             placeholders = ", ".join(["%s"] * len(subject_ids))
@@ -1602,7 +1602,7 @@ def update_user_subjects(user_id):
             if found_ids != {int(s) for s in subject_ids}:
                 cur.close()
                 conn.close()
-                return jsonify({"error": "One or more selected subjects do not exist"}), 400
+                return jsonify({"error": "Jedan ili više izabranih predmeta ne postoje"}), 400
 
         cur2 = conn.cursor()
         cur2.execute(f"DELETE FROM {table} WHERE {id_column} = %s", (user_id,))
@@ -1819,11 +1819,11 @@ def lesson_detail(lesson_id):
         conn.close()
 
         if not row:
-            return jsonify({"error": "Lesson not found"}), 404
+            return jsonify({"error": "Lekcija ne postoji"}), 404
 
         # isto kao filtriranje liste: STUDENT/TEACHER samo za svoje predmete, ADMIN sve
         if role in ["STUDENT", "TEACHER"] and not user_has_subject(int(user_id), row["subject_id"], role):
-            return jsonify({"error": "You can access only lessons for your subjects"}), 403
+            return jsonify({"error": "Možete da otvorite samo lekcije svojih predmeta"}), 403
 
         return jsonify(row), 200
 
@@ -1914,7 +1914,7 @@ def create_lesson():
 
     # nivo lekcije je neobavezan; kolona je NOT NULL, pa se bez nivoa upisuje ''
     if not subject_id or not title or not content_html:
-        return jsonify({"error": "subject_id, title, content required"}), 400
+        return jsonify({"error": "subject_id, naslov i sadržaj su obavezni"}), 400
 
     try:
         conn = get_db_connection()
@@ -1973,7 +1973,7 @@ def update_lesson(lesson_id):
 
     # nivo lekcije je neobavezan; ako nije poslat, ostaje postojeci
     if not title or not content_html:
-        return jsonify({"error": "title, content required"}), 400
+        return jsonify({"error": "Naslov i sadržaj su obavezni"}), 400
 
     try:
         conn = get_db_connection()
@@ -1986,14 +1986,14 @@ def update_lesson(lesson_id):
         if not existing:
             cur.close()
             conn.close()
-            return jsonify({"error": "Lesson not found"}), 404
+            return jsonify({"error": "Lekcija ne postoji"}), 404
 
         if not subject_id:
             subject_id = existing[0]
         if not subject_id:
             cur.close()
             conn.close()
-            return jsonify({"error": "subject_id required"}), 400
+            return jsonify({"error": "subject_id je obavezan"}), 400
 
         if not area_sent:
             area_id = existing[2]
@@ -2067,12 +2067,12 @@ def delete_lesson(lesson_id):
         if not existing:
             cur.close()
             conn.close()
-            return jsonify({"error": "Lesson not found"}), 404
+            return jsonify({"error": "Lekcija ne postoji"}), 404
 
         if role == "TEACHER" and not user_has_subject(int(user_id), existing[0], "TEACHER"):
             cur.close()
             conn.close()
-            return jsonify({"error": "Teacher can delete lessons only for assigned subjects"}), 403
+            return jsonify({"error": "Nastavnik može da briše samo lekcije svojih predmeta"}), 403
 
         cur.execute("DELETE FROM lessons WHERE id = %s", (lesson_id,))
         conn.commit()
@@ -2270,15 +2270,15 @@ def get_lesson_progress():
 def upload_lesson_image():
     try:
         if "image" not in request.files:
-            return jsonify({"error": "No image uploaded"}), 400
+            return jsonify({"error": "Slika nije poslata"}), 400
 
         image = request.files["image"]
 
         if image.filename == "":
-            return jsonify({"error": "No selected file"}), 400
+            return jsonify({"error": "Fajl nije izabran"}), 400
 
         if not allowed_image(image.filename):
-            return jsonify({"error": "Only png, jpg, jpeg and webp images are allowed"}), 400
+            return jsonify({"error": "Dozvoljene su samo slike png, jpg, jpeg i webp"}), 400
 
         original_filename = secure_filename(image.filename)
         extension = original_filename.rsplit(".", 1)[1].lower()
@@ -2411,7 +2411,7 @@ def create_exam():
     created_by = get_jwt_identity()
 
     if not title or not subject_id:
-        return jsonify({"error": "Title and subject are required"}), 400
+        return jsonify({"error": "Naziv i predmet su obavezni"}), 400
 
     try:
         conn = get_db_connection()
@@ -2421,13 +2421,13 @@ def create_exam():
             if not user_has_subject(int(created_by), int(subject_id), "TEACHER"):
                 cursor.close()
                 conn.close()
-                return jsonify({"error": "Teacher can create exams only for assigned subjects"}), 403
+                return jsonify({"error": "Nastavnik može da pravi testove samo za svoje predmete"}), 403
 
         cursor.execute("SELECT id FROM subjects WHERE id = %s", (int(subject_id),))
         if not cursor.fetchone():
             cursor.close()
             conn.close()
-            return jsonify({"error": "Subject not found"}), 400
+            return jsonify({"error": "Predmet ne postoji"}), 400
 
         cursor.execute("""
             INSERT INTO exams
@@ -2495,7 +2495,7 @@ def get_exam_details(exam_id):
         if not exam:
             cursor.close()
             conn.close()
-            return jsonify({"error": "Exam not found"}), 404
+            return jsonify({"error": "Test ne postoji"}), 404
 
         claims = get_jwt()
         role = claims.get("role")
@@ -2506,12 +2506,12 @@ def get_exam_details(exam_id):
             if exam["is_published"] != 1:
                 cursor.close()
                 conn.close()
-                return jsonify({"error": "Exam is not published"}), 403
+                return jsonify({"error": "Test nije objavljen"}), 403
 
             if not user_has_subject(int(user_id), exam["subject_id"], "STUDENT"):
                 cursor.close()
                 conn.close()
-                return jsonify({"error": "You can access only exams for your subjects"}), 403
+                return jsonify({"error": "Možete da radite samo testove svojih predmeta"}), 403
 
             cursor.execute("""
                 SELECT NOW() AS now_time
@@ -2523,7 +2523,7 @@ def get_exam_details(exam_id):
             if exam["open_at"] and now < exam["open_at"]:
                 cursor.close()
                 conn.close()
-                return jsonify({"error": "Exam is not open yet"}), 403
+                return jsonify({"error": "Test još nije otvoren"}), 403
 
             if exam["close_at"] and now > exam["close_at"]:
                 # Student koji je poceo test kroz /start i jos je u roku za predaju
@@ -2533,7 +2533,7 @@ def get_exam_details(exam_id):
                 if not (attempt and attempt["status"] == "IN_PROGRESS" and attempt["within_grace"]):
                     cursor.close()
                     conn.close()
-                    return jsonify({"error": "Exam has expired"}), 403
+                    return jsonify({"error": "Test je zatvoren"}), 403
 
         area_id_raw = request.args.get("area_id")
         area_id = None
@@ -2543,7 +2543,7 @@ def get_exam_details(exam_id):
             except ValueError:
                 cursor.close()
                 conn.close()
-                return jsonify({"error": "Invalid area_id"}), 400
+                return jsonify({"error": "Neispravan area_id"}), 400
 
         if role == "STUDENT":
             if area_id is not None:
@@ -2647,7 +2647,7 @@ def add_exam_question(exam_id):
     area_id = data.get("area_id") or None
 
     if not question_text:
-        return jsonify({"error": "Question text is required"}), 400
+        return jsonify({"error": "Tekst pitanja je obavezan"}), 400
 
     conn = None
     try:
@@ -2659,7 +2659,7 @@ def add_exam_question(exam_id):
         if not exam_row:
             cursor.close()
             conn.close()
-            return jsonify({"error": "Exam not found"}), 404
+            return jsonify({"error": "Test ne postoji"}), 404
 
         if area_id is not None:
             cursor.execute("SELECT subject_id FROM areas WHERE id = %s", (area_id,))
@@ -2667,12 +2667,12 @@ def add_exam_question(exam_id):
             if not area_row:
                 cursor.close()
                 conn.close()
-                return jsonify({"error": "Selected area does not exist"}), 400
+                return jsonify({"error": "Izabrana oblast ne postoji"}), 400
 
             if area_row["subject_id"] != exam_row["subject_id"]:
                 cursor.close()
                 conn.close()
-                return jsonify({"error": "Selected area does not belong to this exam's subject"}), 400
+                return jsonify({"error": "Izabrana oblast ne pripada predmetu ovog testa"}), 400
 
         cursor.execute("""
             INSERT INTO exam_questions
@@ -2721,19 +2721,19 @@ def assign_bank_question_to_exam(exam_id, question_id):
         if not exam_row:
             cursor.close()
             conn.close()
-            return jsonify({"error": "Exam not found"}), 404
+            return jsonify({"error": "Test ne postoji"}), 404
 
         cursor.execute("SELECT subject_id FROM exam_questions WHERE id = %s", (question_id,))
         question_row = cursor.fetchone()
         if not question_row:
             cursor.close()
             conn.close()
-            return jsonify({"error": "Question not found"}), 404
+            return jsonify({"error": "Pitanje ne postoji"}), 404
 
         if question_row["subject_id"] != exam_row["subject_id"]:
             cursor.close()
             conn.close()
-            return jsonify({"error": "Question does not belong to this exam's subject"}), 400
+            return jsonify({"error": "Pitanje ne pripada predmetu ovog testa"}), 400
 
         cursor.execute(
             "SELECT 1 FROM exam_test_questions WHERE exam_id = %s AND question_id = %s",
@@ -2742,7 +2742,7 @@ def assign_bank_question_to_exam(exam_id, question_id):
         if cursor.fetchone():
             cursor.close()
             conn.close()
-            return jsonify({"error": "Question is already part of this exam"}), 409
+            return jsonify({"error": "Pitanje je već u ovom testu"}), 409
 
         cursor.execute("""
             INSERT INTO exam_test_questions
@@ -2779,7 +2779,7 @@ def remove_question_from_exam(exam_id, question_id):
         if not cursor.fetchone():
             cursor.close()
             conn.close()
-            return jsonify({"error": "Question is not part of this exam"}), 404
+            return jsonify({"error": "Pitanje nije u ovom testu"}), 404
 
         cursor.execute(
             "DELETE FROM exam_test_questions WHERE exam_id = %s AND question_id = %s",
@@ -2833,7 +2833,7 @@ def add_question_answer(question_id):
     is_correct = int(data.get("is_correct", 0))
 
     if not answer_text:
-        return jsonify({"error": "Answer text is required"}), 400
+        return jsonify({"error": "Tekst odgovora je obavezan"}), 400
 
     try:
         denied = question_edit_denied(question_id)
@@ -2896,11 +2896,11 @@ def question_edit_denied(question_id, check_lock=True):
         """, (question_id,))
         question = cur.fetchone()
         if not question:
-            return {"error": "Question not found"}, 404
+            return {"error": "Pitanje ne postoji"}, 404
 
         if get_jwt().get("role") == "TEACHER" and not user_has_subject(
                 int(get_jwt_identity()), question["subject_id"], "TEACHER"):
-            return {"error": "You can change only questions for your assigned subjects"}, 403
+            return {"error": "Možete da menjate samo pitanja svojih predmeta"}, 403
 
         if not check_lock:
             return None
@@ -2976,7 +2976,7 @@ def set_question_programming(question_id):
     Prava i zakljucavanja kao izmena pitanja (403 / 409 / 404); MC pitanje -> 400."""
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
-        return jsonify({"error": "Request body must be a JSON object"}), 400
+        return jsonify({"error": "Telo zahteva mora biti JSON objekat"}), 400
     if "reference_solution" not in data:
         return jsonify({"error": "reference_solution je obavezan (prazan tekst bez test_cases briše referentni odgovor)"}), 400
 
@@ -3126,7 +3126,7 @@ def delete_question(question_id):
     except MySQLError as e:
         if e.errno == 1451:
             return jsonify({
-                "error": "Question is still assigned to one or more exams and cannot be deleted. Remove it from those exams first."
+                "error": "Pitanje je još u jednom ili više testova i ne može da se obriše. Prvo ga uklonite iz tih testova."
             }), 409
         return jsonify({"error": str(e)}), 500
 
@@ -3140,7 +3140,7 @@ def delete_answer(answer_id):
     try:
         answer_row = answer_question_id(answer_id)
         if not answer_row:
-            return jsonify({"error": "Answer not found"}), 404
+            return jsonify({"error": "Odgovor ne postoji"}), 404
 
         denied = question_edit_denied(answer_row["question_id"])
         if denied:
@@ -3169,7 +3169,7 @@ def update_question(question_id):
     points = data.get("points", 1)
 
     if not question_text:
-        return jsonify({"error": "Question text is required"}), 400
+        return jsonify({"error": "Tekst pitanja je obavezan"}), 400
 
     try:
         denied = question_edit_denied(question_id)
@@ -3203,12 +3203,12 @@ def update_answer(answer_id):
     is_correct = int(data.get("is_correct", 0))
 
     if not answer_text:
-        return jsonify({"error": "Answer text is required"}), 400
+        return jsonify({"error": "Tekst odgovora je obavezan"}), 400
 
     try:
         answer_row = answer_question_id(answer_id)
         if not answer_row:
-            return jsonify({"error": "Answer not found"}), 404
+            return jsonify({"error": "Odgovor ne postoji"}), 404
 
         denied = question_edit_denied(answer_row["question_id"])
         if denied:
@@ -3903,7 +3903,7 @@ def set_exam_show_correct_answers(exam_id):
     if isinstance(value, bool):
         value = int(value)
     if value not in (0, 1):
-        return jsonify({"error": "show_correct_answers must be true or false"}), 400
+        return jsonify({"error": "show_correct_answers mora biti true ili false"}), 400
 
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
@@ -3911,11 +3911,11 @@ def set_exam_show_correct_answers(exam_id):
         cursor.execute("SELECT id, subject_id FROM exams WHERE id = %s", (exam_id,))
         exam = cursor.fetchone()
         if not exam:
-            return jsonify({"error": "Exam not found"}), 404
+            return jsonify({"error": "Test ne postoji"}), 404
 
         if get_jwt().get("role") == "TEACHER" and not user_has_subject(
                 int(get_jwt_identity()), exam["subject_id"], "TEACHER"):
-            return jsonify({"error": "You can change only exams for your assigned subjects"}), 403
+            return jsonify({"error": "Možete da menjate samo testove svojih predmeta"}), 403
 
         cursor.execute("UPDATE exams SET show_correct_answers = %s WHERE id = %s", (value, exam_id))
         conn.commit()
@@ -3949,14 +3949,14 @@ def publish_exam(exam_id):
         if not exam:
             cursor.close()
             conn.close()
-            return jsonify({"error": "Exam not found"}), 404
+            return jsonify({"error": "Test ne postoji"}), 404
 
         # Teacher sme da objavi samo test za svoj predmet (isto kao delete_exam)
         if role == "TEACHER":
             if not user_has_subject(int(user_id), exam["subject_id"], "TEACHER"):
                 cursor.close()
                 conn.close()
-                return jsonify({"error": "You can publish only exams for your assigned subjects"}), 403
+                return jsonify({"error": "Možete da objavite samo testove svojih predmeta"}), 403
 
         if exam["is_published"] == 1:
             cursor.close()
@@ -3983,21 +3983,21 @@ def publish_exam(exam_id):
         if not questions:
             cursor.close()
             conn.close()
-            return jsonify({"error": "Exam has no questions"}), 400
+            return jsonify({"error": "Test nema nijedno pitanje"}), 400
 
         for question in questions:
             if question["answer_count"] < 2:
                 cursor.close()
                 conn.close()
                 return jsonify({
-                    "error": f"Question {question['id']} ('{question['question_text']}') must have at least 2 answers",
+                    "error": f"Pitanje {question['id']} ('{question['question_text']}') mora imati bar 2 odgovora",
                     "question_id": question["id"],
                 }), 400
             if question["correct_count"] < 1:
                 cursor.close()
                 conn.close()
                 return jsonify({
-                    "error": f"Question {question['id']} ('{question['question_text']}') has no correct answer",
+                    "error": f"Pitanje {question['id']} ('{question['question_text']}') nema tačan odgovor",
                     "question_id": question["id"],
                 }), 400
 
@@ -4039,14 +4039,14 @@ def delete_exam(exam_id):
         if not exam:
             cursor.close()
             conn.close()
-            return jsonify({"error": "Exam not found"}), 404
+            return jsonify({"error": "Test ne postoji"}), 404
 
         # Teacher sme da briše samo testove za svoj predmet
         if role == "TEACHER":
             if not user_has_subject(int(user_id), exam["subject_id"], "TEACHER"):
                 cursor.close()
                 conn.close()
-                return jsonify({"error": "You can delete only exams for your assigned subjects"}), 403
+                return jsonify({"error": "Možete da brišete samo testove svojih predmeta"}), 403
 
         # Prvo brišemo odgovore studenata za pokušaje tog testa
         cursor.execute("""
@@ -4119,7 +4119,7 @@ ATTEMPT_DEADLINE_SQL = (
     "LEAST(ea.started_at + INTERVAL e.duration_minutes MINUTE, "
     "COALESCE(e.close_at, ea.started_at + INTERVAL e.duration_minutes MINUTE))"
 )
-ATTEMPT_EXPIRED_ERROR = "Exam time has expired; the attempt was closed with 0 points"
+ATTEMPT_EXPIRED_ERROR = "Vreme za test je isteklo; pokušaj je zatvoren sa 0 poena"
 
 
 def close_expired_attempts(cursor, exam_id=None, student_id=None):
@@ -4199,13 +4199,13 @@ def start_exam(exam_id):
         exam = cursor.fetchone()
 
         if not exam:
-            return jsonify({"error": "Exam not found"}), 404
+            return jsonify({"error": "Test ne postoji"}), 404
 
         if exam["is_published"] != 1:
-            return jsonify({"error": "Exam is not published"}), 403
+            return jsonify({"error": "Test nije objavljen"}), 403
 
         if not user_has_subject(student_id, exam["subject_id"], "STUDENT"):
-            return jsonify({"error": "You can access only exams for your subjects"}), 403
+            return jsonify({"error": "Možete da radite samo testove svojih predmeta"}), 403
 
         closed = close_expired_attempts(cursor, exam_id, student_id)
         conn.commit()
@@ -4215,7 +4215,7 @@ def start_exam(exam_id):
         attempt = fetch_attempt_timing(cursor, exam_id, student_id)
 
         if attempt and attempt["status"] != "IN_PROGRESS":
-            return jsonify({"error": "You already took this exam"}), 400
+            return jsonify({"error": "Već ste uradili ovaj test"}), 400
 
         resumed = attempt is not None
         if not resumed:
@@ -4224,10 +4224,10 @@ def start_exam(exam_id):
             now = cursor.fetchone()["now_time"]
 
             if exam["open_at"] and now < exam["open_at"]:
-                return jsonify({"error": "Exam is not open yet"}), 403
+                return jsonify({"error": "Test još nije otvoren"}), 403
 
             if exam["close_at"] and now > exam["close_at"]:
-                return jsonify({"error": "Exam has expired"}), 403
+                return jsonify({"error": "Test je zatvoren"}), 403
 
             try:
                 cursor.execute("""
@@ -4243,7 +4243,7 @@ def start_exam(exam_id):
 
             attempt = fetch_attempt_timing(cursor, exam_id, student_id)
             if not attempt or attempt["status"] != "IN_PROGRESS":
-                return jsonify({"error": "You already took this exam"}), 400
+                return jsonify({"error": "Već ste uradili ovaj test"}), 400
 
         return jsonify({
             "attempt_id": attempt["id"],
@@ -4281,13 +4281,13 @@ def submit_exam(exam_id):
         exam = cursor.fetchone()
 
         if not exam:
-            return jsonify({"error": "Exam not found"}), 404
+            return jsonify({"error": "Test ne postoji"}), 404
 
         if exam["is_published"] != 1:
-            return jsonify({"error": "Exam is not published"}), 403
+            return jsonify({"error": "Test nije objavljen"}), 403
 
         if not user_has_subject(int(student_id), exam["subject_id"], "STUDENT"):
-            return jsonify({"error": "You can access only exams for your subjects"}), 403
+            return jsonify({"error": "Možete da radite samo testove svojih predmeta"}), 403
 
         # Pokusaj zapocet kroz /start kome je prosao rok + SUBMIT_GRACE_MINUTES se
         # zatvara sa 0 poena, a kasna predaja se odbija.
@@ -4301,31 +4301,31 @@ def submit_exam(exam_id):
         now = cursor.fetchone()["now_time"]
 
         if exam["open_at"] and now < exam["open_at"]:
-            return jsonify({"error": "Exam is not open yet"}), 403
+            return jsonify({"error": "Test još nije otvoren"}), 403
 
         # Student koji je ucitao test pre close_at ima jos trajanje testa + 2 min za predaju.
         if exam["close_at"] and now > exam["close_at"] + timedelta(minutes=exam["duration_minutes"] + 2):
-            return jsonify({"error": "Exam has expired"}), 403
+            return jsonify({"error": "Test je zatvoren"}), 403
 
         # Validacija ulaza pre bilo kakvog upisa
         if not isinstance(data, dict):
-            return jsonify({"error": "Request body must be a JSON object"}), 400
+            return jsonify({"error": "Telo zahteva mora biti JSON objekat"}), 400
 
         answers_raw = data.get("answers", {})
         if not isinstance(answers_raw, dict):
-            return jsonify({"error": "answers must be an object {question_id: answer_id}"}), 400
+            return jsonify({"error": "answers mora biti objekat {question_id: answer_id}"}), 400
 
         answers = {}
         for question_key, answer_value in answers_raw.items():
             question_id = _parse_int_id(question_key)
             answer_id = _parse_int_id(answer_value)
             if question_id is None or answer_id is None:
-                return jsonify({"error": "answers keys and values must be integers"}), 400
+                return jsonify({"error": "Ključevi i vrednosti u answers moraju biti celi brojevi"}), 400
             answers[question_id] = answer_id
 
         tab_warnings = data.get("tab_warnings", 0)
         if isinstance(tab_warnings, bool) or not isinstance(tab_warnings, int) or not 0 <= tab_warnings <= MAX_TAB_WARNINGS:
-            return jsonify({"error": f"tab_warnings must be an integer between 0 and {MAX_TAB_WARNINGS}"}), 400
+            return jsonify({"error": f"tab_warnings mora biti ceo broj od 0 do {MAX_TAB_WARNINGS}"}), 400
 
         # Provera da li je student već završio ovaj test
         cursor.execute("""
@@ -4339,7 +4339,7 @@ def submit_exam(exam_id):
         existing = cursor.fetchone()
 
         if existing:
-            return jsonify({"error": "You already took this exam"}), 400
+            return jsonify({"error": "Već ste uradili ovaj test"}), 400
 
         # Bodovanje pre upisa: pitanje van testa se preskace (kao ranije),
         # a answer_id koji ne postoji ili ne pripada pitanju odbija celu predaju.
@@ -4369,7 +4369,7 @@ def submit_exam(exam_id):
 
             if not answer:
                 return jsonify({
-                    "error": f"Answer {answer_id} does not belong to question {question_id}"
+                    "error": f"Odgovor {answer_id} ne pripada pitanju {question_id}"
                 }), 400
 
             is_correct = 0
@@ -4414,7 +4414,7 @@ def submit_exam(exam_id):
                 """, (attempt_id,))
                 if cursor.rowcount != 1:
                     conn.rollback()
-                    return jsonify({"error": "You already took this exam"}), 409
+                    return jsonify({"error": "Već ste uradili ovaj test"}), 409
             else:
                 cursor.execute("""
                     INSERT INTO exam_attempts
@@ -4459,7 +4459,7 @@ def submit_exam(exam_id):
             conn.rollback()
             # UNIQUE(exam_id, student_id): istovremena druga predaja je vec upisana
             if e.errno == 1062:
-                return jsonify({"error": "You already took this exam"}), 409
+                return jsonify({"error": "Već ste uradili ovaj test"}), 409
             raise
         except Exception:
             conn.rollback()
@@ -4496,7 +4496,7 @@ def get_exam_results(exam_id):
             if not exam_row or not user_has_subject(int(user_id), exam_row["subject_id"], "TEACHER"):
                 cursor.close()
                 conn.close()
-                return jsonify({"error": "You can view results only for your assigned subjects"}), 403
+                return jsonify({"error": "Možete da vidite rezultate samo za testove svojih predmeta"}), 403
 
         close_expired_attempts(cursor, exam_id=exam_id)
         conn.commit()  # i novi snimak za citanje ispod
@@ -4549,11 +4549,11 @@ def get_exam_question_stats(exam_id):
             cursor.execute("SELECT id, subject_id FROM exams WHERE id = %s", (exam_id,))
             exam_row = cursor.fetchone()
             if not exam_row:
-                return jsonify({"error": "Exam not found"}), 404
+                return jsonify({"error": "Test ne postoji"}), 404
 
             if get_jwt().get("role") == "TEACHER" and not user_has_subject(
                     int(get_jwt_identity()), exam_row["subject_id"], "TEACHER"):
-                return jsonify({"error": "You can view results only for your assigned subjects"}), 403
+                return jsonify({"error": "Možete da vidite rezultate samo za testove svojih predmeta"}), 403
 
             # isto kao lista rezultata: napusteni pokusaji posle roka se zatvaraju
             close_expired_attempts(cursor, exam_id=exam_id)
@@ -4812,12 +4812,12 @@ def get_my_result_detail(attempt_id):
         if not attempt:
             cursor.close()
             conn.close()
-            return jsonify({"error": "Attempt not found"}), 404
+            return jsonify({"error": "Pokušaj ne postoji"}), 404
 
         if attempt["student_id"] != user_id or attempt["status"] != "COMPLETED":
             cursor.close()
             conn.close()
-            return jsonify({"error": "Forbidden"}), 403
+            return jsonify({"error": "Nemate pristup ovom rezultatu"}), 403
 
         # Pitanja iz testa (exam_test_questions); LEFT JOIN da se vide i pitanja
         # na koja student nije odgovorio.
