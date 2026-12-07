@@ -17,6 +17,7 @@ Oblik fajla (primer: tools/question_set_example.json):
        # tačno jedno od sledećeg (ili nijedno = otvoreno pitanje bez koda):
        "answers": [{"answer_text": "...", "is_correct": true}, ...],
        "reference_solution": "...", "test_cases": [{"input_data": "...", "expected_output": "..."}]}
+       # ili samo "reference_solution" bez test_cases = otvoreno pitanje sa referentnim odgovorom
     ],
     "reference_set": {"name": "...", "questions": ["q1", ...]}   # opciono, po "key"
   }
@@ -30,7 +31,11 @@ Pravila:
   - referentni skup sa istim imenom se preskače;
   - programsko pitanje: reference_solution se pokreće nad svim test primerima
     (code_executor.run_against_test_cases, isto kao mehanička provera
-    objašnjenja); ako bilo koji primer padne, uvoz se prekida.
+    objašnjenja); ako bilo koji primer padne, uvoz se prekida;
+  - otvoreno pitanje može da ima samo reference_solution (referentni odgovor,
+    tekst ili kod), koji se ne izvršava.
+  Provera programskih polja je zajednička sa rutom PUT /api/questions/<id>/programming
+  (modul question_programming).
 Izlazni kod: 0 = u redu, 1 = greška u fajlu / provera rešenja pala / greška pri upisu.
 """
 import argparse
@@ -40,7 +45,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import code_executor  # noqa: E402
+import question_programming  # noqa: E402
 import question_validation  # noqa: E402
 from app import get_db_connection  # noqa: E402
 
@@ -62,12 +67,7 @@ def _text(value):
     return value.strip() if isinstance(value, str) else None
 
 
-def question_kind(question):
-    if question.get("answers") is not None:
-        return "mc"
-    if question.get("reference_solution") is not None or question.get("test_cases") is not None:
-        return "programsko"
-    return "otvoreno"
+question_kind = question_programming.question_kind
 
 
 def validate(data):
@@ -148,13 +148,8 @@ def validate(data):
             elif not any(a["is_correct"] for a in answers):
                 errors.append(f"{where}: bar jedan odgovor mora biti tačan")
         elif has_code:
-            if not _text(q.get("reference_solution")):
-                errors.append(f"{where}: reference_solution je obavezan uz test_cases")
-            cases = q.get("test_cases")
-            if (not isinstance(cases, list) or not cases
-                    or any(not isinstance(c, dict) or not isinstance(c.get("expected_output"), str)
-                           or not isinstance(c.get("input_data", ""), str) for c in cases)):
-                errors.append(f"{where}: test_cases mora biti neprazan niz sa input_data i expected_output (stringovi)")
+            errors.extend(f"{where}: {e}" for e in question_programming.programming_errors(
+                q.get("reference_solution"), q.get("test_cases")))
 
     ref = data.get("reference_set")
     if ref is not None:
@@ -180,17 +175,11 @@ def check_solutions(data):
     for i, q in enumerate(data["questions"], start=1):
         if question_kind(q) != "programsko":
             continue
-        cases = [{"order_no": n, "input_data": c.get("input_data", ""), "expected_output": c["expected_output"]}
-                 for n, c in enumerate(q["test_cases"])]
-        check = code_executor.run_against_test_cases(q["reference_solution"], cases)
+        check = question_programming.run_solution(q["reference_solution"], q["test_cases"])
         passed = sum(r["passed"] for r in check["results"])
-        report.append(f"questions[{i}]: reference_solution {passed}/{len(cases)} test primera")
+        report.append(f"questions[{i}]: reference_solution {passed}/{len(q['test_cases'])} test primera")
         if not check["all_passed"]:
-            for r in check["results"]:
-                if not r["passed"]:
-                    errors.append(
-                        f"questions[{i}], test primer {r['order_no']}: očekivano {r['expected_output']!r}, "
-                        f"dobijeno {r['actual_output']!r}" + (f" ({r['error']})" if r.get("error") else ""))
+            errors.extend(f"questions[{i}], {m}" for m in question_programming.failed_case_messages(check))
     return report, errors
 
 
