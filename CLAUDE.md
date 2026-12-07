@@ -45,6 +45,10 @@ i `docs/PONAVLJANJE_EKSPERIMENTA_OBJASNJENJA.md` (objašnjenja).
   (min(`started_at` + trajanje, `close_at`), + 2 min za predaju) računa baza. Predaja nastavlja taj pokušaj;
   bez `/start` radi stari tok. Napušten pokušaj posle roka zatvara se sa 0 poena (`close_expired_attempts`:
   `/start`, predaja i liste rezultata). Odgovori se do predaje čuvaju samo u `localStorage` studenta.
+- Tačni odgovori posle testa: `exams.show_correct_answers` (migracija 23, podrazumevano 0); menja se pri
+  pravljenju testa ili kroz `PUT /api/exams/<id>/show-correct-answers` (nastavnik predmeta / ADMIN).
+  `GET /api/my-results/<id>` vraća `correct_answers` po pitanju samo ako je polje 1 i prošao je `close_at`
+  (test bez `close_at`: odmah posle predaje).
 - Nasleđe škole jezika:
   - `languages`, `lessons.language_id`, `users.learning_language_id`
     (registracija, izmena i prikaz profila) i `exams.language_id` (više se ne upisuje).

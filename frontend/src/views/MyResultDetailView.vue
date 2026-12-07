@@ -140,6 +140,11 @@ onMounted(loadAttempt)
         <span class="text-muted small">{{ formatDbDate(attempt.submitted_at) }}</span>
       </div>
 
+      <div v-if="attempt.correct_answers_from" class="alert alert-info">
+        <i class="fa-solid fa-circle-info me-2"></i>
+        Tačni odgovori biće vidljivi posle zatvaranja testa ({{ formatDbDate(attempt.correct_answers_from) }}).
+      </div>
+
       <div v-if="!questions.length" class="alert alert-info">Ovaj test nema pitanja.</div>
 
       <div v-for="(q, idx) in questions" :key="q.question_id" class="card shadow-sm mb-3">
@@ -158,6 +163,12 @@ onMounted(loadAttempt)
               · {{ q.points_awarded }} / {{ q.points }} poena
             </template>
             <template v-else>Niste odgovorili na ovo pitanje · 0 / {{ q.points }} poena</template>
+          </div>
+
+          <!-- samo kad je nastavnik ukljucio prikaz i test je zatvoren -->
+          <div v-if="q.correct_answers && q.correct_answers.length" class="mt-1 small text-success">
+            <i class="fa-solid fa-check me-1"></i>
+            Tačan odgovor: <span class="fw-semibold">{{ q.correct_answers.join(', ') }}</span>
           </div>
 
           <div v-if="explanations[q.question_id]" class="mt-3">

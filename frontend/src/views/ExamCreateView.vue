@@ -18,6 +18,7 @@ export default {
     const open_at = ref('')
     const close_at = ref('')
     const exam_mode = ref(false)
+    const show_correct_answers = ref(false)
 
     const role = localStorage.getItem('user_role')
 
@@ -64,7 +65,8 @@ export default {
           is_published: 0,
           open_at: open_at.value || null,
           close_at: close_at.value || null,
-          exam_mode: exam_mode.value ? 1 : 0
+          exam_mode: exam_mode.value ? 1 : 0,
+          show_correct_answers: show_correct_answers.value
         })
 
         router.push(`/exams/${res.data.exam_id}`)
@@ -87,7 +89,8 @@ export default {
       submit,
       open_at,
       close_at,
-      exam_mode
+      exam_mode,
+      show_correct_answers
     }
   }
 }
@@ -187,6 +190,22 @@ export default {
             <i class="fa-solid fa-lock me-1"></i>
             Uključi ispitni režim
           </label>
+        </div>
+
+        <div class="form-check mb-4">
+          <input
+            v-model="show_correct_answers"
+            class="form-check-input"
+            type="checkbox"
+            id="showCorrectAnswers"
+          />
+          <label class="form-check-label" for="showCorrectAnswers">
+            <i class="fa-solid fa-eye me-1"></i>
+            Studenti posle testa vide tačne odgovore
+          </label>
+          <div class="form-text">
+            Prikazuju se u detalju rezultata tek kada se test zatvori (bez vremena zatvaranja: odmah posle predaje).
+          </div>
         </div>
 
         <button class="btn btn-primary px-4" @click="submit">

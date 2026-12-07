@@ -2402,6 +2402,8 @@ def create_exam():
     open_at = data.get("open_at")
     close_at = data.get("close_at")
     exam_mode = int(data.get("exam_mode", 0))
+    # 1 = posle zatvaranja testa student vidi tacne odgovore (podrazumevano 0)
+    show_correct_answers = 1 if data.get("show_correct_answers") in (True, 1, "1") else 0
 
     created_by = get_jwt_identity()
 
@@ -2435,10 +2437,11 @@ def create_exam():
                 open_at,
                 close_at,
                 exam_mode,
+                show_correct_answers,
                 is_published,
                 created_by
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 0, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 0, %s)
         """, (
             title,
             description,
@@ -2448,6 +2451,7 @@ def create_exam():
             open_at,
             close_at,
             exam_mode,
+            show_correct_answers,
             created_by
         ))
 
@@ -3714,6 +3718,42 @@ def review_ai_artifact(artifact_id):
         return jsonify({"error": str(e)}), 500
 
 
+@app.put("/api/exams/<int:exam_id>/show-correct-answers") #ukljucivanje/iskljucivanje prikaza tacnih odgovora posle testa
+@role_required(["TEACHER", "ADMIN"])
+def set_exam_show_correct_answers(exam_id):
+    """Telo: {"show_correct_answers": true|false}. TEACHER samo za svoj predmet.
+    Studentu se tacni odgovori prikazuju tek posle close_at (get_my_result_detail)."""
+    data = request.get_json(silent=True) or {}
+    value = data.get("show_correct_answers") if isinstance(data, dict) else None
+    if isinstance(value, bool):
+        value = int(value)
+    if value not in (0, 1):
+        return jsonify({"error": "show_correct_answers must be true or false"}), 400
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT id, subject_id FROM exams WHERE id = %s", (exam_id,))
+        exam = cursor.fetchone()
+        if not exam:
+            return jsonify({"error": "Exam not found"}), 404
+
+        if get_jwt().get("role") == "TEACHER" and not user_has_subject(
+                int(get_jwt_identity()), exam["subject_id"], "TEACHER"):
+            return jsonify({"error": "You can change only exams for your assigned subjects"}), 403
+
+        cursor.execute("UPDATE exams SET show_correct_answers = %s WHERE id = %s", (value, exam_id))
+        conn.commit()
+        return jsonify({"message": "Exam updated", "show_correct_answers": bool(value)}), 200
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+    finally:
+        cursor.close()
+        conn.close()
+
+
 @app.put("/api/exams/<int:exam_id>/publish") #publishovanje testa
 @role_required(["TEACHER", "ADMIN"])
 def publish_exam(exam_id):
@@ -4580,9 +4620,14 @@ def get_my_result_detail(attempt_id):
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
 
+        # Tacni odgovori: samo ako je nastavnik ukljucio exams.show_correct_answers
+        # i prosao je close_at testa (test bez close_at: odmah posle predaje).
         cursor.execute("""
             SELECT ea.id, ea.exam_id, ea.student_id, ea.score, ea.total_points AS total,
-                   ea.submitted_at, ea.status, e.title
+                   ea.submitted_at, ea.status, e.title,
+                   e.show_correct_answers, e.close_at,
+                   (e.show_correct_answers = 1 AND (e.close_at IS NULL OR NOW() > e.close_at))
+                       AS correct_answers_visible
             FROM exam_attempts ea
             JOIN exams e ON e.id = ea.exam_id
             WHERE ea.id = %s
@@ -4639,6 +4684,19 @@ def get_my_result_detail(attempt_id):
             for row in cursor.fetchall():
                 explanation_by_question.setdefault(row["source_question_id"], row)
 
+        correct_answers_visible = bool(attempt["correct_answers_visible"])
+        correct_by_question = {}
+        if correct_answers_visible and question_ids:
+            placeholders = ",".join(["%s"] * len(question_ids))
+            cursor.execute(f"""
+                SELECT question_id, answer_text
+                FROM exam_answers
+                WHERE is_correct = 1 AND question_id IN ({placeholders})
+                ORDER BY id ASC
+            """, tuple(question_ids))
+            for row in cursor.fetchall():
+                correct_by_question.setdefault(row["question_id"], []).append(row["answer_text"])
+
         cursor.close()
         conn.close()
 
@@ -4649,7 +4707,18 @@ def get_my_result_detail(attempt_id):
             q["explanation_artifact_id"] = explanation["artifact_id"] if explanation else None
             q["explanation_mode"] = explanation["mode"] if explanation else None
             q["already_rated"] = bool(explanation["already_rated"]) if explanation else False
+            if correct_answers_visible:
+                q["correct_answers"] = correct_by_question.get(q["question_id"], [])
 
+        # Studentu se ne salje sirovo podesavanje; samo da li su tacni odgovori
+        # vidljivi, a ako su ukljuceni ali test jos nije zatvoren - od kada.
+        attempt["correct_answers_visible"] = correct_answers_visible
+        attempt["correct_answers_from"] = (
+            attempt["close_at"]
+            if attempt["show_correct_answers"] == 1 and not correct_answers_visible and attempt["close_at"] else None
+        )
+        del attempt["show_correct_answers"]
+        del attempt["close_at"]
         del attempt["student_id"]
         return jsonify({"attempt": attempt, "questions": questions}), 200
 

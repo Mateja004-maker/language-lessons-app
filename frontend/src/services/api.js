@@ -71,6 +71,10 @@ export const publishExam = (id) =>
 
 export const deleteExam = (id) => api.delete(`/exams/${id}`)
 
+// da li student posle zatvaranja testa vidi tacne odgovore (nastavnik predmeta / ADMIN)
+export const setExamShowCorrectAnswers = (id, value) =>
+  api.put(`/exams/${id}/show-correct-answers`, { show_correct_answers: value })
+
 // pocetak (ili nastavak) pokusaja: server vraca attempt_id i remaining_seconds
 export const startExam = (examId) =>
   api.post(`/exams/${examId}/start`)

@@ -46,8 +46,8 @@ mysql -u root language_learning < db/reference_data.sql
 mysql -u root language_learning < db/seed.sql
 ```
 
-- `schema.sql` već sadrži sve migracije. Redosled migracija za staru bazu je u
-  [db/MIGRATIONS.md](db/MIGRATIONS.md).
+- `schema.sql` već sadrži sve migracije (poslednja je 23, `exams.show_correct_answers`). Redosled
+  migracija za staru bazu je u [db/MIGRATIONS.md](db/MIGRATIONS.md).
 ### Prvi administrator
 
 Nova baza nema nijednog korisnika (`seed.sql` dodaje probne naloge, ali samo za lokalni razvoj).
@@ -217,6 +217,7 @@ python tests/verify_profile_subjects.py
 python tests/verify_question_edit_lock.py
 python tests/verify_question_stats.py
 python tests/verify_exam_timer.py
+python tests/verify_correct_answers.py
 ```
 
 Svaki skript na kraju ispisuje zbir (`Ukupno: N, palo: 0` ili `N/N OK`). Ako nešto

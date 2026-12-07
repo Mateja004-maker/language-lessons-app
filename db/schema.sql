@@ -341,6 +341,7 @@ CREATE TABLE `exams` (
   `open_at` datetime DEFAULT NULL,
   `close_at` datetime DEFAULT NULL,
   `exam_mode` tinyint(1) NOT NULL DEFAULT 0,
+  `show_correct_answers` tinyint(1) NOT NULL DEFAULT 0,
   `is_published` tinyint(1) NOT NULL DEFAULT 0,
   `created_by` bigint(20) unsigned DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),

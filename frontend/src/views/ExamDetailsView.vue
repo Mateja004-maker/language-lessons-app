@@ -9,10 +9,12 @@ import {
   assignBankQuestionToExam,
   removeQuestionFromExam,
   publishExam,
+  setExamShowCorrectAnswers,
   generateSimilarFromExam,
   getEvaluationBatches,
   MISTRAL_ENABLED
 } from '@/services/api'
+import { formatDbDate } from '@/services/explanationHelpers'
 
 export default {
   components: { PageHeader },
@@ -205,6 +207,24 @@ export default {
       }
     }
 
+    // Prikaz tacnih odgovora studentu posle zatvaranja testa (exams.show_correct_answers)
+    const savingShowAnswers = ref(false)
+    const showAnswersError = ref('')
+
+    const toggleShowCorrectAnswers = async () => {
+      const next = !exam.value.show_correct_answers
+      savingShowAnswers.value = true
+      showAnswersError.value = ''
+      try {
+        const res = await setExamShowCorrectAnswers(route.params.id, next)
+        exam.value.show_correct_answers = res.data.show_correct_answers ? 1 : 0
+      } catch (err) {
+        showAnswersError.value = err.response?.data?.error || 'Čuvanje podešavanja nije uspelo.'
+      } finally {
+        savingShowAnswers.value = false
+      }
+    }
+
     onMounted(async () => {
       await loadExam()
       await loadBankSection()
@@ -231,6 +251,10 @@ export default {
       removeQuestion,
       publish,
       canPublish,
+      savingShowAnswers,
+      showAnswersError,
+      toggleShowCorrectAnswers,
+      formatDbDate,
       MISTRAL_ENABLED,
       genProvider,
       genK,
@@ -262,6 +286,31 @@ export default {
           {{ exam.is_published ? 'Objavljen' : 'Nacrt' }}
         </span>
       </PageHeader>
+
+      <div class="card shadow-sm mb-4">
+        <div class="card-body">
+          <div class="form-check form-switch mb-1">
+            <input
+              id="show-correct-answers"
+              class="form-check-input"
+              type="checkbox"
+              role="switch"
+              :checked="!!exam.show_correct_answers"
+              :disabled="savingShowAnswers"
+              @change="toggleShowCorrectAnswers"
+            />
+            <label class="form-check-label fw-semibold" for="show-correct-answers">
+              Studenti posle testa vide tačne odgovore
+            </label>
+          </div>
+          <div class="text-muted small">
+            Tačni odgovori se prikazuju u detalju rezultata tek kada se test zatvori
+            <template v-if="exam.close_at">({{ formatDbDate(exam.close_at) }})</template>
+            <template v-else>(test nema vreme zatvaranja, pa odmah posle predaje)</template>.
+          </div>
+          <div v-if="showAnswersError" class="alert alert-danger mt-2 mb-0">{{ showAnswersError }}</div>
+        </div>
+      </div>
 
       <div class="card shadow-sm mb-4">
         <div class="card-body">
