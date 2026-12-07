@@ -157,6 +157,21 @@ def get_user_subject_ids(user_id, role):
         conn.close()
 
 
+def teacher_subject_denied(subject_id, message):
+    """Provera predmeta za rute nastavnika: None ako sme (ADMIN uvek, TEACHER samo za
+    predmete iz teacher_subjects), inace (odgovor, 403) za vracanje iz rute."""
+    if get_jwt().get("role") != "TEACHER":
+        return None
+    if user_has_subject(int(get_jwt_identity()), subject_id, "TEACHER"):
+        return None
+    return jsonify({"error": message}), 403
+
+
+EXAM_PUBLISHED_QUESTIONS_LOCKED = (
+    "Test je objavljen, pa pitanja u njemu više ne mogu da se dodaju, uklanjaju ni prave."
+)
+
+
 def user_has_subject(user_id, subject_id, role):
     table, id_column = _subject_table_and_column(role)
     if not table or subject_id is None:
@@ -1077,6 +1092,12 @@ def add_area(subject_id):
             conn.close()
             return jsonify({"error": "Predmet ne postoji"}), 404
 
+        denied = teacher_subject_denied(subject_id, "Možete da dodajete oblasti samo u svoje predmete")
+        if denied:
+            cur.close()
+            conn.close()
+            return denied
+
         cur.execute(
             "SELECT id FROM areas WHERE subject_id = %s AND name = %s",
             (subject_id, name),
@@ -1116,6 +1137,12 @@ def list_bank_questions(subject_id):
             cur.close()
             conn.close()
             return jsonify({"error": "Predmet ne postoji"}), 404
+
+        denied = teacher_subject_denied(subject_id, "Možete da vidite banku pitanja samo svojih predmeta")
+        if denied:
+            cur.close()
+            conn.close()
+            return denied
 
         area_id_raw = request.args.get("area_id")
         area_id = None
@@ -1189,6 +1216,12 @@ def add_bank_question(subject_id):
             cur.close()
             conn.close()
             return jsonify({"error": "Predmet ne postoji"}), 404
+
+        denied = teacher_subject_denied(subject_id, "Možete da dodajete pitanja samo u banku svojih predmeta")
+        if denied:
+            cur.close()
+            conn.close()
+            return denied
 
         if area_id is not None:
             cur.execute("SELECT subject_id FROM areas WHERE id = %s", (area_id,))
@@ -2556,6 +2589,11 @@ def get_exam_details(exam_id):
         role = claims.get("role")
         user_id = get_jwt_identity()
 
+        if role == "TEACHER" and not user_has_subject(int(user_id), exam["subject_id"], "TEACHER"):
+            cursor.close()
+            conn.close()
+            return jsonify({"error": "Možete da vidite samo testove svojih predmeta"}), 403
+
         if role == "STUDENT":
 
             if exam["is_published"] != 1:
@@ -2728,12 +2766,22 @@ def add_exam_question(exam_id):
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute("SELECT subject_id FROM exams WHERE id = %s", (exam_id,))
+        cursor.execute("SELECT subject_id, is_published FROM exams WHERE id = %s", (exam_id,))
         exam_row = cursor.fetchone()
         if not exam_row:
             cursor.close()
             conn.close()
             return jsonify({"error": "Test ne postoji"}), 404
+
+        denied = teacher_subject_denied(exam_row["subject_id"], "Možete da menjate samo testove svojih predmeta")
+        if denied:
+            cursor.close()
+            conn.close()
+            return denied
+        if exam_row["is_published"] == 1:
+            cursor.close()
+            conn.close()
+            return jsonify({"error": EXAM_PUBLISHED_QUESTIONS_LOCKED}), 409
 
         if area_id is not None:
             cursor.execute("SELECT subject_id FROM areas WHERE id = %s", (area_id,))
@@ -2790,12 +2838,22 @@ def assign_bank_question_to_exam(exam_id, question_id):
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
 
-        cursor.execute("SELECT subject_id FROM exams WHERE id = %s", (exam_id,))
+        cursor.execute("SELECT subject_id, is_published FROM exams WHERE id = %s", (exam_id,))
         exam_row = cursor.fetchone()
         if not exam_row:
             cursor.close()
             conn.close()
             return jsonify({"error": "Test ne postoji"}), 404
+
+        denied = teacher_subject_denied(exam_row["subject_id"], "Možete da menjate samo testove svojih predmeta")
+        if denied:
+            cursor.close()
+            conn.close()
+            return denied
+        if exam_row["is_published"] == 1:
+            cursor.close()
+            conn.close()
+            return jsonify({"error": EXAM_PUBLISHED_QUESTIONS_LOCKED}), 409
 
         cursor.execute("SELECT subject_id FROM exam_questions WHERE id = %s", (question_id,))
         question_row = cursor.fetchone()
@@ -2846,6 +2904,23 @@ def remove_question_from_exam(exam_id, question_id):
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
 
+        cursor.execute("SELECT subject_id, is_published FROM exams WHERE id = %s", (exam_id,))
+        exam_row = cursor.fetchone()
+        if not exam_row:
+            cursor.close()
+            conn.close()
+            return jsonify({"error": "Test ne postoji"}), 404
+
+        denied = teacher_subject_denied(exam_row["subject_id"], "Možete da menjate samo testove svojih predmeta")
+        if denied:
+            cursor.close()
+            conn.close()
+            return denied
+        if exam_row["is_published"] == 1:
+            cursor.close()
+            conn.close()
+            return jsonify({"error": EXAM_PUBLISHED_QUESTIONS_LOCKED}), 409
+
         cursor.execute(
             "SELECT 1 FROM exam_test_questions WHERE exam_id = %s AND question_id = %s",
             (exam_id, question_id),
@@ -2885,6 +2960,24 @@ def list_question_answers(question_id):
     try:
         conn = get_db_connection()
         cur = conn.cursor(dictionary=True)
+
+        # predmet pitanja (stara pitanja bez subject_id: predmet testa), kao question_edit_denied
+        cur.execute("""
+            SELECT COALESCE(eq.subject_id, e.subject_id) AS subject_id
+            FROM exam_questions eq
+            LEFT JOIN exams e ON e.id = eq.exam_id
+            WHERE eq.id = %s
+        """, (question_id,))
+        question = cur.fetchone()
+        if not question:
+            cur.close()
+            conn.close()
+            return jsonify({"error": "Pitanje ne postoji"}), 404
+        denied = teacher_subject_denied(question["subject_id"], "Možete da vidite odgovore samo za pitanja svojih predmeta")
+        if denied:
+            cur.close()
+            conn.close()
+            return denied
 
         cur.execute(
             "SELECT id, answer_text, is_correct FROM exam_answers WHERE question_id = %s ORDER BY id ASC",
