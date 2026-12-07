@@ -75,11 +75,6 @@ async function onSubmit() {
                   Novi nalozi moraju da budu odobreni od strane administratora.
                 </div>
 
-                <div v-if="error" class="alert alert-danger py-2">
-                  <i class="fa-solid fa-triangle-exclamation me-2"></i>
-                  {{ error }}
-                </div>
-
                 <form @submit.prevent="onSubmit">
                   <div class="mb-3">
                     <label class="form-label fw-semibold">
@@ -127,6 +122,12 @@ async function onSubmit() {
                     <i v-else class="fa-solid fa-right-to-bracket me-2"></i>
                     Prijavi se
                   </button>
+
+                  <!-- poruka sa servera (npr. Pogrešan email ili lozinka, Nalog nije aktivan) -->
+                  <div v-if="error" class="alert alert-danger py-2 mt-3 mb-0" role="alert">
+                    <i class="fa-solid fa-triangle-exclamation me-2"></i>
+                    {{ error }}
+                  </div>
 
                   <div class="text-center mt-4">
                     <RouterLink to="/register">

@@ -154,8 +154,9 @@ npm run build                    # produkcijski build u frontend/dist
 Komande se pokreću iz `backend/`. Na Windows konzoli prvo postavite `set PYTHONIOENCODING=utf-8`.
 AI provajder je u testovima lažan, pa se pravi modeli nikad ne pozivaju.
 
-Frontend ima jedan test bez pregledača i bez novih zavisnosti: logika upozorenja dok student radi
-test (`src/services/examWarnings.js`). Pokreće se iz `frontend/` sa `npm test` (ugrađeni `node --test`).
+Frontend ima testove bez pregledača i bez novih zavisnosti: logika upozorenja dok student radi
+test (`src/services/examWarnings.js`) i odluka o preusmeravanju na prijavu pri odgovoru 401
+(`src/services/authRedirect.js`). Pokreću se iz `frontend/` sa `npm test` (ugrađeni `node --test`).
 
 ### Na čistoj bazi (preporučeno; ne dira pravu bazu)
 

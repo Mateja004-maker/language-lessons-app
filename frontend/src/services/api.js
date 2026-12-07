@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { shouldRedirectToLogin } from './authRedirect'
 
 export const api = axios.create({
     baseURL: '/api'
@@ -14,11 +15,13 @@ api.interceptors.request.use((config) => {
     return config
 })
 
-// Ako backend vrati 401, izbaci usera na login
+// Ako backend vrati 401 (istekla sesija), izbaci usera na login.
+// Ne vazi za sam zahtev za prijavu: tamo je 401 pogresan email ili lozinka,
+// pa LoginView prikazuje poruku (vidi services/authRedirect.js).
 api.interceptors.response.use(
     (res) => res,
     (err) => {
-        if (err?.response?.status === 401) {
+        if (shouldRedirectToLogin(err)) {
             localStorage.removeItem('access_token')
             localStorage.removeItem('user_role')
             // hard redirect da bude jednostavno
