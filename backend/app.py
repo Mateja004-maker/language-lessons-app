@@ -2412,6 +2412,8 @@ def create_exam():
     # Test pripada predmetu (exams.subject_id). language_id se jos prima kao
     # rezerva dok frontend ne predje na subject_id (u exams se vise ne upisuje).
     subject_id = data.get("subject_id") or data.get("language_id")
+    # Nivo (A1-C2) je nasledje skole jezika: neobavezan, '' ako nije poslat
+    # (exams.level je NOT NULL). Stari testovi zadrzavaju svoju vrednost.
     level = (data.get("level") or "").strip()
     duration_minutes = data.get("duration_minutes", 30)
     open_at = data.get("open_at")
@@ -2420,8 +2422,8 @@ def create_exam():
 
     created_by = get_jwt_identity()
 
-    if not title or not subject_id or not level:
-        return jsonify({"error": "Title, subject and level are required"}), 400
+    if not title or not subject_id:
+        return jsonify({"error": "Title and subject are required"}), 400
 
     try:
         conn = get_db_connection()

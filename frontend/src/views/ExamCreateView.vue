@@ -12,7 +12,6 @@ export default {
     const title = ref('')
     const description = ref('')
     const subject_id = ref('')
-    const level = ref('')
     const duration_minutes = ref(30)
     const allSubjects = ref([])
     const profile = ref(null)
@@ -61,7 +60,6 @@ export default {
           title: title.value,
           description: description.value,
           subject_id: subject_id.value,
-          level: level.value,
           duration_minutes: duration_minutes.value,
           is_published: 0,
           open_at: open_at.value || null,
@@ -80,7 +78,6 @@ export default {
       title,
       description,
       subject_id,
-      level,
       duration_minutes,
       allSubjects,
       teacherSubjects,
@@ -145,22 +142,6 @@ export default {
         </div>
 
         <div class="row">
-          <div class="col-md-6 mb-3">
-            <label class="form-label">
-              <i class="fa-solid fa-layer-group me-1"></i>
-              Nivo
-            </label>
-            <select v-model="level" class="form-select">
-              <option value="">Izaberi nivo</option>
-              <option>A1</option>
-              <option>A2</option>
-              <option>B1</option>
-              <option>B2</option>
-              <option>C1</option>
-              <option>C2</option>
-            </select>
-          </div>
-
           <div class="col-md-6 mb-3">
             <label class="form-label">
               <i class="fa-solid fa-clock me-1"></i>

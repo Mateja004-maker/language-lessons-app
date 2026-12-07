@@ -52,7 +52,7 @@
                     <span class="badge bg-light text-dark border">
                       {{ exam.subject_name }}
                     </span>
-                    <span class="badge bg-light text-dark border ms-1">
+                    <span v-if="exam.level" class="badge bg-light text-dark border ms-1">
                       {{ exam.level }}
                     </span>
                   </div>
@@ -103,7 +103,7 @@
                     <span class="badge bg-light text-dark border">
                       {{ exam.subject_name }}
                     </span>
-                    <span class="badge bg-light text-dark border ms-1">
+                    <span v-if="exam.level" class="badge bg-light text-dark border ms-1">
                       {{ exam.level }}
                     </span>
                   </div>
@@ -158,7 +158,7 @@
                     <span class="badge bg-light text-dark border">
                       {{ exam.subject_name }}
                     </span>
-                    <span class="badge bg-light text-dark border ms-1">
+                    <span v-if="exam.level" class="badge bg-light text-dark border ms-1">
                       {{ exam.level }}
                     </span>
                   </div>
@@ -208,7 +208,7 @@
                     <span class="badge bg-light text-dark border">
                       {{ exam.subject_name }}
                     </span>
-                    <span class="badge bg-light text-dark border ms-1">
+                    <span v-if="exam.level" class="badge bg-light text-dark border ms-1">
                       {{ exam.level }}
                     </span>
                   </div>
