@@ -44,6 +44,9 @@ export default {
     // procenat tacnih: zelena od 70%, jantarna od 40%, inace crvena
     const pctClass = (pct) => (pct >= 70 ? 'bg-success' : pct >= 40 ? 'bg-warning text-dark' : 'bg-danger')
 
+    // broj izbora uz tekst odgovora: 1 izbor, 2 izbora, 11 izbora, 21 izbor...
+    const choiceLabel = (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'izbor' : 'izbora'}`
+
     const handleExport = async () => {
       try {
         exporting.value = true
@@ -80,7 +83,8 @@ export default {
       exam,
       stats,
       statsError,
-      pctClass
+      pctClass,
+      choiceLabel
     }
   }
 }
@@ -231,8 +235,10 @@ export default {
                       :class="a.is_correct ? 'fa-check text-success' : q.most_common_wrong?.answer_id === a.answer_id ? 'fa-triangle-exclamation text-danger' : 'fa-minus text-muted'"
                       :title="a.is_correct ? 'Tačan odgovor' : q.most_common_wrong?.answer_id === a.answer_id ? 'Najčešći pogrešan odgovor' : ''"
                     ></i>
-                    <span class="distribution-text">{{ a.answer_text }}</span>
-                    <span class="text-muted ms-auto ps-2">{{ a.chosen }}</span>
+                    <span class="distribution-text">
+                      {{ a.answer_text }}
+                      <span class="badge bg-light text-dark border ms-1 distribution-count">{{ choiceLabel(a.chosen) }}</span>
+                    </span>
                   </div>
                   <div v-if="q.most_common_wrong" class="small text-danger mt-1">
                     Najčešći pogrešan: {{ q.most_common_wrong.answer_text }} ({{ q.most_common_wrong.chosen }})
@@ -265,5 +271,10 @@ export default {
 
 .distribution-text {
   overflow-wrap: anywhere;
+}
+
+.distribution-count {
+  white-space: nowrap;
+  font-weight: 600;
 }
 </style>
