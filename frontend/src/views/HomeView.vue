@@ -21,46 +21,13 @@ const favorites = ref([])
 const progress = ref([])
 const loading = ref(false)
 
-const selected_language_ids = ref([])
-const languageChoiceError = ref('')
-const savingLanguage = ref(false)
-
-const needsLanguageChoice = computed(() =>
+// Korisnik ne bira sam predmete; predmete dodeljuje administrator
+// (Korisnici -> PUT /api/users/<id>/subjects). Ovde se samo obaveštava.
+const needsSubjects = computed(() =>
   profile.value &&
   role !== 'ADMIN' &&
   !(profile.value.subjects && profile.value.subjects.length)
 )
-
-const languageQuestion = computed(() => {
-  if (role === 'TEACHER') return 'Koje predmete želiš da predaješ?'
-  return 'Koje predmete želiš da učiš?'
-})
-
-async function saveLanguageChoice() {
-  languageChoiceError.value = ''
-
-  if (!selected_language_ids.value.length) {
-    languageChoiceError.value = 'Moraš da izabereš bar jedan predmet.'
-    return
-  }
-
-  savingLanguage.value = true
-
-  try {
-    await api.put('/profile', {
-      display_name: profile.value?.display_name || '',
-      learning_language_id: selected_language_ids.value[0],
-      subject_ids: selected_language_ids.value
-    })
-
-    await loadData()
-  } catch (e) {
-    languageChoiceError.value =
-      e?.response?.data?.error || 'Greška pri čuvanju predmeta.'
-  } finally {
-    savingLanguage.value = false
-  }
-}
 
 const role = localStorage.getItem('user_role')
 
@@ -229,6 +196,11 @@ onMounted(loadAiCounts)
 
 <template>
   <div class="container py-4">
+
+    <div v-if="needsSubjects" class="alert alert-info d-flex align-items-center mb-4" role="status">
+      <i class="fa-solid fa-circle-info me-2"></i>
+      <span>Administrator će ti dodeliti predmete.</span>
+    </div>
 
     <!-- HERO -->
     <div class="hero-box mb-4">
@@ -552,46 +524,6 @@ onMounted(loadAiCounts)
       </template>
     </div>
   </div>
-  <div v-if="needsLanguageChoice" class="language-modal-backdrop">
-    <div class="language-modal-card">
-      <div class="modal-icon"><i class="fa-solid fa-globe"></i></div>
-
-      <h3 class="fw-bold mb-2">
-        Izbor predmeta
-      </h3>
-
-      <p class="text-muted mb-4">
-        {{ languageQuestion }}
-      </p>
-
-      <div v-if="languageChoiceError" class="alert alert-danger py-2">
-        {{ languageChoiceError }}
-      </div>
-
-      <select v-model="selected_language_ids" class="form-select mb-3" multiple size="5">
-        <option v-for="s in subjects" :key="s.id" :value="s.id">
-          {{ s.name }}
-        </option>
-      </select>
-      <small class="text-muted d-block mb-3">
-        Drži Ctrl (ili Cmd) da izabereš više predmeta odjednom.
-      </small>
-
-      <button
-        class="btn btn-primary w-100"
-        :disabled="savingLanguage"
-        @click="saveLanguageChoice"
-      >
-        <span
-          v-if="savingLanguage"
-          class="spinner-border spinner-border-sm me-2"
-        ></span>
-
-        <i v-if="!savingLanguage" class="fa-solid fa-floppy-disk me-2"></i>
-        Sačuvaj
-      </button>
-    </div>
-  </div>
 </template>
 
 <style scoped>
@@ -766,33 +698,6 @@ a:hover > .stat-card {
 .action-text {
   color: var(--app-text-muted);
   font-size: 0.95rem;
-}
-
-.language-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(var(--app-text-rgb), 0.55);
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
-.language-modal-card {
-  background: var(--app-surface);
-  width: 100%;
-  max-width: 430px;
-  border-radius: var(--app-radius-lg);
-  padding: 32px;
-  box-shadow: var(--app-shadow-hover);
-  text-align: center;
-}
-
-.modal-icon {
-  font-size: 3rem;
-  margin-bottom: 12px;
-  color: var(--app-icon);
 }
 
 .hero-language {

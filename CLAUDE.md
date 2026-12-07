@@ -37,7 +37,8 @@ i `docs/PONAVLJANJE_EKSPERIMENTA_OBJASNJENJA.md` (objašnjenja).
 
 ## Jezik → predmet (stanje)
 - Predmeti: `subjects` + many-to-many `teacher_subjects` / `student_subjects`;
-  `get_user_subject_ids` / `user_has_subject` u app.py.
+  `get_user_subject_ids` / `user_has_subject` u app.py. Predmete korisniku dodeljuje samo ADMIN
+  (`PUT /api/users/<id>/subjects`); `PUT /api/profile` ignoriše `subject_ids`.
 - Testovi i pitanja pripadaju predmetu: `exams.subject_id`, `exam_questions.subject_id`
   (banka pitanja, `exam_id IS NULL`), oblasti u `areas`, a veza test ↔ pitanje ide preko `exam_test_questions`.
 - Nasleđe škole jezika:

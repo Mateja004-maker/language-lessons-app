@@ -1359,13 +1359,12 @@ def get_profile():
 def update_profile():
     try:
         user_id = get_jwt_identity()
-        claims = get_jwt()
-        role = claims.get("role")
         data = request.get_json() or {}
 
         display_name = (data.get("display_name") or "").strip() or None
         learning_language_id = data.get("learning_language_id") or None
-        subject_ids = data.get("subject_ids")
+        # subject_ids se namerno ignorise: korisnik ne bira sam svoje predmete.
+        # Predmete dodeljuje samo ADMIN (PUT /api/users/<id>/subjects).
 
         conn = get_db_connection()
         cur = conn.cursor(dictionary=True)
@@ -1377,15 +1376,6 @@ def update_profile():
                 conn.close()
                 return jsonify({"error": "Selected language does not exist"}), 400
 
-        if subject_ids:
-            placeholders = ", ".join(["%s"] * len(subject_ids))
-            cur.execute(f"SELECT id FROM subjects WHERE id IN ({placeholders})", tuple(subject_ids))
-            found_ids = {row["id"] for row in cur.fetchall()}
-            if found_ids != {int(s) for s in subject_ids}:
-                cur.close()
-                conn.close()
-                return jsonify({"error": "One or more selected subjects do not exist"}), 400
-
         cur2 = conn.cursor()
         cur2.execute(
             """
@@ -1396,16 +1386,6 @@ def update_profile():
             """,
             (display_name, learning_language_id, user_id),
         )
-
-        if subject_ids is not None:
-            table, id_column = _subject_table_and_column(role)
-            if table:
-                cur2.execute(f"DELETE FROM {table} WHERE {id_column} = %s", (user_id,))
-                for subject_id in subject_ids:
-                    cur2.execute(
-                        f"INSERT INTO {table} ({id_column}, subject_id) VALUES (%s, %s)",
-                        (user_id, subject_id),
-                    )
 
         conn.commit()
 
