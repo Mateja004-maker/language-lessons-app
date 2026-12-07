@@ -3,6 +3,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { getExamResults, exportExamResults, getExamDetails, getExamQuestionStats } from '@/services/api'
+import { formatDbDate } from '@/services/explanationHelpers'
 
 export default {
   components: { PageHeader },
@@ -84,7 +85,9 @@ export default {
       stats,
       statsError,
       pctClass,
-      choiceLabel
+      choiceLabel,
+      // dd.mm.yyyy. hh:mm, isto kao na stranici Testovi
+      formatDbDate
     }
   }
 }
@@ -146,7 +149,7 @@ export default {
                 </span>
               </td>
 
-              <td>{{ new Date(r.submitted_at).toLocaleString() }}</td>
+              <td>{{ formatDbDate(r.submitted_at) }}</td>
 
               <td>
                 <span
