@@ -171,6 +171,15 @@ onMounted(loadAttempt)
             Tačan odgovor: <span class="fw-semibold">{{ q.correct_answers.join(', ') }}</span>
           </div>
 
+          <!-- objasnjenje koje je napisao nastavnik (odvojeno od AI objasnjenja ispod) -->
+          <div v-if="q.teacher_explanation" class="mt-3 p-3 border rounded">
+            <div class="fw-semibold mb-1">
+              <i class="fa-solid fa-chalkboard-user me-1"></i>
+              Objašnjenje nastavnika
+            </div>
+            <div class="pre-wrap">{{ q.teacher_explanation }}</div>
+          </div>
+
           <div v-if="explanations[q.question_id]" class="mt-3">
             <button class="btn btn-outline-secondary btn-sm" @click="toggleExplanation(q)">
               <i class="fa-solid fa-lightbulb me-1"></i>

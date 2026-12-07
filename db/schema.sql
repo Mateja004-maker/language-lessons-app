@@ -287,6 +287,7 @@ CREATE TABLE `exam_questions` (
   `area_id` int(10) unsigned DEFAULT NULL,
   `question_text` text NOT NULL,
   `reference_solution` mediumtext DEFAULT NULL,
+  `teacher_explanation` text DEFAULT NULL,
   `points` int(11) NOT NULL DEFAULT 1,
   `order_no` int(11) NOT NULL DEFAULT 0,
   `difficulty` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL,

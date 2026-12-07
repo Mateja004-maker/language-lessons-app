@@ -71,6 +71,10 @@ export const getQuestionProgramming = (id) =>
 export const saveQuestionProgramming = (id, data) =>
   api.put(`/questions/${id}/programming`, data)
 
+// objasnjenje nastavnika uz pitanje (null ili prazan tekst brise)
+export const setTeacherExplanation = (id, text) =>
+  api.put(`/questions/${id}/teacher-explanation`, { teacher_explanation: text })
+
 export const updateAnswer = (id, data) =>
   api.put(`/answers/${id}`, data)
 

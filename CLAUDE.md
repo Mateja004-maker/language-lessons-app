@@ -50,6 +50,9 @@ i `docs/PONAVLJANJE_EKSPERIMENTA_OBJASNJENJA.md` (objašnjenja).
   pravljenju testa ili kroz `PUT /api/exams/<id>/show-correct-answers` (nastavnik predmeta / ADMIN).
   `GET /api/my-results/<id>` vraća `correct_answers` po pitanju samo ako je polje 1 i prošao je `close_at`
   (test bez `close_at`: odmah posle predaje).
+- Objašnjenje nastavnika: `exam_questions.teacher_explanation` (migracija 24, NULL), za sve tipove pitanja, kroz
+  `PUT /api/questions/<id>/teacher-explanation` (nastavnik predmeta / ADMIN, BEZ zaključavanja eksperimenta jer
+  ne ulazi u prompt-ove ni run-ove). Student ga vidi samo u `GET /api/my-results/<id>`, odvojeno od AI objašnjenja.
 - Nasleđe škole jezika:
   - `languages`, `lessons.language_id`, `users.learning_language_id`
     (registracija, izmena i prikaz profila) i `exams.language_id` (više se ne upisuje).

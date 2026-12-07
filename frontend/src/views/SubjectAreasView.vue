@@ -11,6 +11,7 @@ import {
   getQuestionAnswers,
   updateQuestion,
   deleteQuestion,
+  setTeacherExplanation,
   getQuestionProgramming,
   saveQuestionProgramming,
   generateSimilarQuestion,
@@ -42,6 +43,7 @@ const showQuestionModal = ref(false)
 const modalAreaId = ref(null)
 const newQuestionText = ref('')
 const newQuestionPoints = ref(1)
+const newTeacherExplanation = ref('')
 const questionModalError = ref('')
 const savingQuestion = ref(false)
 
@@ -54,6 +56,10 @@ const editQuestionId = ref(null)
 const editAreaId = ref(null)
 const editQuestionText = ref('')
 const editQuestionPoints = ref(1)
+const editTeacherExplanation = ref('')
+// vrednosti pri otvaranju: cuva se samo ono sto je promenjeno (objasnjenje nastavnika
+// sme i kod pitanja iz eksperimenta, a tekst/poeni tada vracaju 409)
+const editOriginal = reactive({ text: '', points: 1, explanation: '' })
 const editModalError = ref('')
 const savingEdit = ref(false)
 const editExistingAnswers = ref([])
@@ -261,6 +267,7 @@ function openQuestionModal(area) {
   modalAreaId.value = area.id
   newQuestionText.value = ''
   newQuestionPoints.value = 1
+  newTeacherExplanation.value = ''
   questionModalError.value = ''
   questionType.value = 'open'
   mcAnswers.value = [{ text: '' }, { text: '' }]
@@ -325,6 +332,10 @@ async function submitNewQuestion() {
       }
     }
 
+    if (newTeacherExplanation.value.trim()) {
+      await setTeacherExplanation(data.question_id, newTeacherExplanation.value.trim())
+    }
+
     showQuestionModal.value = false
     await loadQuestionsForArea(modalAreaId.value)
   } catch (e) {
@@ -339,6 +350,12 @@ async function openEditModal(area, question) {
   editAreaId.value = area.id
   editQuestionText.value = question.question_text
   editQuestionPoints.value = question.points
+  editTeacherExplanation.value = question.teacher_explanation || ''
+  Object.assign(editOriginal, {
+    text: question.question_text,
+    points: question.points,
+    explanation: question.teacher_explanation || ''
+  })
   editModalError.value = ''
   editExistingAnswers.value = []
   resetProgramming()
@@ -388,10 +405,19 @@ async function submitEditQuestion() {
       }
     }
 
-    await updateQuestion(editQuestionId.value, {
-      question_text: editQuestionText.value.trim(),
-      points: editQuestionPoints.value
-    })
+    // Objasnjenje nastavnika ne ulazi u eksperiment, pa se cuva i za zakljucana pitanja.
+    if (editTeacherExplanation.value.trim() !== editOriginal.explanation.trim()) {
+      await setTeacherExplanation(editQuestionId.value, editTeacherExplanation.value.trim() || null)
+      editOriginal.explanation = editTeacherExplanation.value.trim()
+    }
+
+    if (editQuestionText.value.trim() !== editOriginal.text.trim()
+        || String(editQuestionPoints.value) !== String(editOriginal.points)) {
+      await updateQuestion(editQuestionId.value, {
+        question_text: editQuestionText.value.trim(),
+        points: editQuestionPoints.value
+      })
+    }
 
     showEditModal.value = false
     await loadQuestionsForArea(editAreaId.value)
@@ -572,6 +598,10 @@ onMounted(() => {
               <div class="d-flex align-items-center gap-2">
                 <span class="badge bg-dark">{{ q.points }} poena</span>
                 <span class="badge bg-secondary">{{ questionTypeLabel(q) }}</span>
+                <span v-if="q.teacher_explanation" class="badge bg-light text-dark border" title="Ima objašnjenje nastavnika">
+                  <i class="fa-solid fa-chalkboard-user me-1"></i>
+                  Objašnjenje
+                </span>
                 <button class="btn btn-outline-secondary btn-sm" @click="openGenerateModal(q)">
                   <i class="fa-solid fa-wand-magic-sparkles me-1"></i>
                   Generiši slično
@@ -674,6 +704,17 @@ onMounted(() => {
             <i class="fa-solid fa-plus me-1"></i>
             Dodaj odgovor
           </button>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="new-teacher-explanation">Objašnjenje nastavnika (opciono)</label>
+          <textarea
+            id="new-teacher-explanation"
+            v-model="newTeacherExplanation"
+            class="form-control"
+            rows="3"
+          ></textarea>
+          <div class="form-text">Student ga vidi uz ovo pitanje u detalju rezultata, tek posle predaje testa.</div>
         </div>
 
         <div class="d-flex justify-content-end gap-2">
@@ -817,6 +858,20 @@ onMounted(() => {
               <i class="fa-solid me-1" :class="r.passed ? 'fa-check' : 'fa-xmark'"></i>
               {{ caseResultText(r) }}
             </div>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="edit-teacher-explanation">Objašnjenje nastavnika (opciono)</label>
+          <textarea
+            id="edit-teacher-explanation"
+            v-model="editTeacherExplanation"
+            class="form-control"
+            rows="3"
+          ></textarea>
+          <div class="form-text">
+            Student ga vidi uz ovo pitanje u detalju rezultata, tek posle predaje testa. Ne ulazi u AI
+            generisanje ni u eksperiment, pa može da se menja i kod pitanja iz eksperimenta.
           </div>
         </div>
 

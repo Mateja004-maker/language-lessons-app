@@ -1131,7 +1131,7 @@ def list_bank_questions(subject_id):
             cur.execute(
                 """
                 SELECT
-                    eq.id, eq.subject_id, eq.area_id, eq.question_text, eq.points,
+                    eq.id, eq.subject_id, eq.area_id, eq.question_text, eq.points, eq.teacher_explanation,
                     (SELECT COUNT(*) FROM exam_answers ea WHERE ea.question_id = eq.id) AS answer_count,
                     (eq.reference_solution IS NOT NULL AND eq.reference_solution <> '') AS has_reference_solution,
                     (SELECT COUNT(*) FROM exam_question_test_cases tc WHERE tc.question_id = eq.id) AS test_case_count
@@ -1145,7 +1145,7 @@ def list_bank_questions(subject_id):
             cur.execute(
                 """
                 SELECT
-                    eq.id, eq.subject_id, eq.area_id, eq.question_text, eq.points,
+                    eq.id, eq.subject_id, eq.area_id, eq.question_text, eq.points, eq.teacher_explanation,
                     (SELECT COUNT(*) FROM exam_answers ea WHERE ea.question_id = eq.id) AS answer_count,
                     (eq.reference_solution IS NOT NULL AND eq.reference_solution <> '') AS has_reference_solution,
                     (SELECT COUNT(*) FROM exam_question_test_cases tc WHERE tc.question_id = eq.id) AS test_case_count
@@ -3051,6 +3051,47 @@ def set_question_programming(question_id):
         return jsonify({"error": str(e)}), 500
 
 
+# ---------- Objasnjenje nastavnika uz pitanje (B4, migracija 24) ----------
+TEACHER_EXPLANATION_MAX_CHARS = 20_000
+
+
+@app.put("/api/questions/<int:question_id>/teacher-explanation") #objasnjenje nastavnika uz pitanje
+@role_required(["TEACHER", "ADMIN"])
+def set_question_teacher_explanation(question_id):
+    """Telo: {"teacher_explanation": "..." | null}; prazan tekst ili null brise objasnjenje.
+    Prava kao izmena pitanja (404 / 403 TEACHER bez predmeta), ali BEZ zakljucavanja
+    eksperimenta (check_lock=False): teacher_explanation ne ulazi u prompt-ove, run-ove
+    ni analizu (resolve_explanation_source i generisanje citaju samo tekst, odgovore i
+    reference_solution), pa i pitanje iz referentnog skupa ili serije sme da ga dobije.
+    Student ga vidi samo u detalju rezultata, posle predaje (get_my_result_detail)."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "teacher_explanation" not in data:
+        return jsonify({"error": "teacher_explanation je obavezan (null ili prazan tekst briše objašnjenje)"}), 400
+    value = data.get("teacher_explanation")
+    if value is not None and not isinstance(value, str):
+        return jsonify({"error": "teacher_explanation mora biti tekst ili null"}), 400
+    value = value.strip() if isinstance(value, str) else None
+    if value and len(value) > TEACHER_EXPLANATION_MAX_CHARS:
+        return jsonify({"error": f"teacher_explanation može imati najviše {TEACHER_EXPLANATION_MAX_CHARS} znakova"}), 400
+
+    denied = question_edit_denied(question_id, check_lock=False)
+    if denied:
+        return jsonify(denied[0]), denied[1]
+
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute("UPDATE exam_questions SET teacher_explanation = %s WHERE id = %s", (value or None, question_id))
+            conn.commit()
+        finally:
+            cur.close()
+            conn.close()
+        return jsonify({"message": "Saved", "teacher_explanation": value or None}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
 def answer_question_id(answer_id):
     """{"question_id": ...} za odgovor, ili None ako odgovor ne postoji."""
     conn = get_db_connection()
@@ -4781,7 +4822,7 @@ def get_my_result_detail(attempt_id):
         # Pitanja iz testa (exam_test_questions); LEFT JOIN da se vide i pitanja
         # na koja student nije odgovorio.
         cursor.execute("""
-            SELECT etq.question_id, etq.order_no, eq.question_text, eq.points,
+            SELECT etq.question_id, etq.order_no, eq.question_text, eq.points, eq.teacher_explanation,
                    eaa.answer_id, chosen.answer_text AS student_answer_text,
                    eaa.is_correct, eaa.points_awarded
             FROM exam_test_questions etq
