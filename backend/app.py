@@ -582,6 +582,21 @@ def health():
     return jsonify({"ok": True, "message": "API is running"}), 200
 
 
+USER_HAS_AI_DATA_ERROR = (
+    "Korisnik ne može da se obriše jer je deo podataka eksperimenta "
+    "(ocena AI predloga: {ratings}, pregledanih AI predloga: {reviews})."
+)
+USER_IN_USE_ERROR = "Korisnik ne može da se obriše jer ga koriste drugi podaci u bazi."
+SERVER_ERROR_MESSAGE = "Došlo je do greške na serveru. Pokušajte ponovo ili se obratite administratoru."
+
+
+def server_error(exc):
+    """Odgovor 500 bez detalja: pravi tekst greske (sa tragom poziva) ide samo u log
+    servera, a korisnik dobija opstu poruku na srpskom. Poziva se iz except bloka."""
+    app.logger.error("Greška pri %s %s: %s", request.method, request.path, exc, exc_info=exc)
+    return jsonify({"error": SERVER_ERROR_MESSAGE}), 500
+
+
 @app.get("/api/db-health") #Da li je uspostavljena konekcija sa bazom
 def db_health():
     try:
@@ -593,7 +608,9 @@ def db_health():
         conn.close()
         return jsonify({"ok": True, "db": "ok"}), 200
     except Exception as e:
-        return jsonify({"ok": False, "db": "error", "message": str(e)}), 500
+        # bez prijave: samo da baza nije dostupna, detalji idu u log
+        app.logger.error("Provera baze nije uspela: %s", e, exc_info=e)
+        return jsonify({"ok": False, "db": "error"}), 500
 
 @app.get("/uploads/profile_images/<filename>")
 def uploaded_profile_image(filename):
@@ -666,7 +683,7 @@ def register():
         return jsonify({"message": "Registration sent. Waiting for admin approval."}), 201
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.post("/api/auth/login") #login
@@ -718,7 +735,7 @@ def login():
         ), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.get("/api/auth/me") #Provera prijavljenog korisnika, sluzi da frontend proveri ko je trenutno prijavljen 
@@ -783,7 +800,7 @@ def list_languages():
         return jsonify(rows), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.post("/api/languages") #Dodavanje jezika
@@ -819,9 +836,9 @@ def add_language():
         return jsonify({"message": "Language created"}), 201
 
     except MySQLError as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.get("/api/languages/<int:language_id>/lessons-count") #Brojanje koliko lekcija postoji za koj jezik
@@ -839,7 +856,7 @@ def language_lessons_count(language_id):
         return jsonify({"count": int(row["count"])}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 
@@ -880,7 +897,7 @@ def delete_language(language_id):
         return jsonify({"message": "Language deleted"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 # kolone liste predmeta: id, code, name + broj lekcija (lessons.subject_id)
 SUBJECT_LIST_COLUMNS = ("s.id, s.code, s.name, "
@@ -941,7 +958,7 @@ def list_subjects():
         conn.close()
         return jsonify(rows), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.post("/api/subjects") #Dodavanje predmeta (ADMIN)
@@ -978,7 +995,7 @@ def create_subject():
         return jsonify({"message": "Predmet je dodat.", "id": subject_id, "code": code, "name": name,
                         "lesson_count": 0}), 201
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.put("/api/subjects/<int:subject_id>") #Izmena naziva predmeta (ADMIN)
@@ -1010,7 +1027,7 @@ def update_subject(subject_id):
         return jsonify({"message": "Naziv predmeta je izmenjen.", "id": subject_id, "code": subject["code"],
                         "name": name}), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.delete("/api/subjects/<int:subject_id>") #Brisanje predmeta (ADMIN), samo ako ga nista ne koristi
@@ -1045,7 +1062,7 @@ def delete_subject(subject_id):
             conn.close()
         return jsonify({"message": "Predmet je obrisan."}), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.get("/api/subjects/<int:subject_id>/areas") #Prikaz oblasti unutar predmeta
@@ -1070,7 +1087,7 @@ def list_areas(subject_id):
         conn.close()
         return jsonify(rows), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.post("/api/subjects/<int:subject_id>/areas") #Dodavanje oblasti u predmet
@@ -1122,7 +1139,7 @@ def add_area(subject_id):
         return jsonify({"message": "Area created", "area_id": area_id}), 201
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.get("/api/subjects/<int:subject_id>/questions") #Prikaz banke pitanja za predmet
@@ -1192,7 +1209,7 @@ def list_bank_questions(subject_id):
 
         return jsonify(rows), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.post("/api/subjects/<int:subject_id>/questions") #Kreiranje pitanja direktno u banku (bez testa)
@@ -1258,7 +1275,7 @@ def add_bank_question(subject_id):
         }), 201
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 # =========================
 # 7) Users / Profile
@@ -1343,7 +1360,7 @@ def create_user():
         return jsonify({"message": "User created"}), 201
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.get("/api/profile") #Prikaz profila
@@ -1387,7 +1404,7 @@ def get_profile():
         return jsonify(row), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.put("/api/profile") #Izmena profila
@@ -1432,7 +1449,7 @@ def update_profile():
         return jsonify({"message": "Profile updated"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 
 @app.post("/api/profile/image") #Postavljanje profilne slike
@@ -1482,7 +1499,7 @@ def upload_profile_image():
         }), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 @app.get("/api/users") #API ruta koja vraca listu korisnika
 @role_required(["ADMIN"])
@@ -1518,7 +1535,7 @@ def list_users():
         return jsonify(rows), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 @app.patch("/api/users/<int:user_id>/approve") #Odobravanje korisnika od strane ADMINA
 @role_required(["ADMIN"])
@@ -1544,7 +1561,7 @@ def approve_user(user_id):
         return jsonify({"message": "User approved"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.delete("/api/users/<int:user_id>") #Brisanje korisnika
@@ -1581,9 +1598,36 @@ def delete_user(user_id):
             conn.close()
             return jsonify({"error": "Brisanje ADMIN naloga nije dozvoljeno."}), 400
 
+        # AI ocene i pregledi predloga su podaci eksperimenta: baza ne dozvoljava
+        # brisanje njihovog autora (FK RESTRICT), pa se to javlja unapred, jasnom porukom.
+        cur.execute("""
+            SELECT
+                (SELECT COUNT(*) FROM ai_evaluations WHERE evaluator_id = %s)
+                + (SELECT COUNT(*) FROM ai_label_evaluations WHERE evaluator_id = %s) AS ratings,
+                (SELECT COUNT(*) FROM ai_generated_artifacts WHERE reviewed_by = %s) AS reviews
+        """, (user_id, user_id, user_id))
+        ai_usage = cur.fetchone()
+        if ai_usage["ratings"] or ai_usage["reviews"]:
+            cur.close()
+            conn.close()
+            return jsonify({"error": USER_HAS_AI_DATA_ERROR.format(
+                ratings=ai_usage["ratings"], reviews=ai_usage["reviews"])}), 409
+
         cur2 = conn.cursor()
-        cur2.execute("DELETE FROM users WHERE id = %s", (user_id,))
-        conn.commit()
+        try:
+            # omiljene i pregledane lekcije nemaju strani kljuc na users, pa se brisu ovde
+            cur2.execute("DELETE FROM favorite_lessons WHERE user_id = %s", (user_id,))
+            cur2.execute("DELETE FROM lesson_progress WHERE user_id = %s", (user_id,))
+            cur2.execute("DELETE FROM users WHERE id = %s", (user_id,))
+            conn.commit()
+        except mysql.connector.IntegrityError as integrity_error:
+            conn.rollback()
+            cur2.close()
+            cur.close()
+            conn.close()
+            if integrity_error.errno == 1451:  # i dalje ga koristi neki red (npr. ocena dodata u medjuvremenu)
+                return jsonify({"error": USER_IN_USE_ERROR}), 409
+            raise
 
         cur2.close()
         cur.close()
@@ -1592,7 +1636,7 @@ def delete_user(user_id):
         return jsonify({"message": "User deleted"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.put("/api/users/<int:user_id>/subjects") #Izmena predmeta studenta/nastavnika od strane admina
@@ -1653,7 +1697,7 @@ def update_user_subjects(user_id):
         return jsonify({"message": "Subjects updated", "subject_ids": subject_ids}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 # =========================
@@ -1807,7 +1851,7 @@ def list_lessons():
         return jsonify(rows), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 @app.get("/api/lessons/<int:lesson_id>") #Detalji lekcije
 @jwt_required()
 def lesson_detail(lesson_id):
@@ -1861,7 +1905,7 @@ def lesson_detail(lesson_id):
         return jsonify(row), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 def _lesson_subject_error(cur, subject_id, role, user_id):
@@ -1982,7 +2026,7 @@ def create_lesson():
                         "area_id": area_id, "area_name": area_name}), 201
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 @app.put("/api/lessons/<int:lesson_id>") #Izmena lekcije
 @role_required(["TEACHER", "ADMIN"])
@@ -2082,7 +2126,7 @@ def update_lesson(lesson_id):
                         "area_id": area_id, "area_name": area_name}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.delete("/api/lessons/<int:lesson_id>") #Brisanje lekcije
@@ -2107,6 +2151,9 @@ def delete_lesson(lesson_id):
             conn.close()
             return jsonify({"error": "Nastavnik može da briše samo lekcije svojih predmeta"}), 403
 
+        # omiljene i pregledane lekcije nemaju strani kljuc na lessons, pa se brisu ovde
+        cur.execute("DELETE FROM favorite_lessons WHERE lesson_id = %s", (lesson_id,))
+        cur.execute("DELETE FROM lesson_progress WHERE lesson_id = %s", (lesson_id,))
         cur.execute("DELETE FROM lessons WHERE id = %s", (lesson_id,))
         conn.commit()
 
@@ -2115,7 +2162,7 @@ def delete_lesson(lesson_id):
         return jsonify({"message": "Lesson deleted"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 @app.post("/api/lessons/<int:lesson_id>/favorite") #Dodavanje lekcije u favorite
 @role_required(["STUDENT"])
@@ -2140,7 +2187,7 @@ def add_favorite_lesson(lesson_id):
         return jsonify({"message": "Lesson added to favorites"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.delete("/api/lessons/<int:lesson_id>/favorite") #Uklanjanje iz favorita
@@ -2166,7 +2213,7 @@ def remove_favorite_lesson(lesson_id):
         return jsonify({"message": "Lesson removed from favorites"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.get("/api/favorites") #prikaz favorita
@@ -2213,7 +2260,7 @@ def list_favorite_lessons():
         return jsonify(rows), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 @app.post("/api/progress/<int:lesson_id>") #Student moze da oznaci lekciju da je pregledao 
 @role_required(["STUDENT"])
@@ -2239,7 +2286,7 @@ def mark_lesson_viewed(lesson_id):
         return jsonify({"message": "Lesson marked as viewed"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.delete("/api/progress/<int:lesson_id>") #Student moze da oznaci da nije video lekciju, ako mu je bilo cekirano
@@ -2266,7 +2313,7 @@ def unmark_lesson_viewed(lesson_id):
         return jsonify({"message": "Lesson unmarked as viewed"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.get("/api/progress") #Racunanje progresa, kolko je lekcija video student od ukupnog broja
@@ -2295,7 +2342,7 @@ def get_lesson_progress():
         return jsonify(rows), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 
 @app.post("/api/lesson-images")
@@ -2328,7 +2375,7 @@ def upload_lesson_image():
         }), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 # =========================
 # 9) Exam logika
@@ -2418,7 +2465,7 @@ def get_exams():
         return jsonify(exams), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 @app.post("/api/exams") #kreiranje testa
 @role_required(["TEACHER", "ADMIN"])
@@ -2504,7 +2551,7 @@ def create_exam():
         }), 201
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 
 # ---------- Otvorena pitanja u testu (migracija 25) ----------
@@ -2745,7 +2792,7 @@ def get_exam_details(exam_id):
         return jsonify(exam), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.post("/api/exams/<int:exam_id>/questions") #dodavanje pitanja
@@ -2824,7 +2871,7 @@ def add_exam_question(exam_id):
         if conn:
             conn.rollback()
             conn.close()
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.post("/api/exams/<int:exam_id>/questions/<int:question_id>") #dodavanje postojeceg bank-pitanja u test
@@ -2893,7 +2940,7 @@ def assign_bank_question_to_exam(exam_id, question_id):
         if conn:
             conn.rollback()
             conn.close()
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.delete("/api/exams/<int:exam_id>/questions/<int:question_id>") #uklanjanje pitanja samo iz ovog testa
@@ -2951,7 +2998,7 @@ def remove_question_from_exam(exam_id, question_id):
         if conn:
             conn.rollback()
             conn.close()
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.get("/api/questions/<int:question_id>/answers") #prikaz odgovora za pitanje
@@ -2988,7 +3035,7 @@ def list_question_answers(question_id):
         conn.close()
         return jsonify(rows), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.post("/api/questions/<int:question_id>/answers") #dodavanje odgovora na pitanje
@@ -3035,7 +3082,7 @@ def add_question_answer(question_id):
         }), 201
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 
 QUESTION_LOCKED_ERROR = (
@@ -3123,7 +3170,7 @@ def get_question_programming(question_id):
             "locked": question_edit_denied(question_id) is not None,
         }), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     finally:
         cur.close()
         conn.close()
@@ -3215,7 +3262,7 @@ def set_question_programming(question_id):
             cur.close()
             conn.close()
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 # ---------- Objasnjenje nastavnika uz pitanje (B4, migracija 24) ----------
@@ -3256,7 +3303,7 @@ def set_question_teacher_explanation(question_id):
             conn.close()
         return jsonify({"message": "Saved", "teacher_explanation": value or None}), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 def answer_question_id(answer_id):
@@ -3295,10 +3342,10 @@ def delete_question(question_id):
             return jsonify({
                 "error": "Pitanje je još u jednom ili više testova i ne može da se obriše. Prvo ga uklonite iz tih testova."
             }), 409
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 
 @app.delete("/api/answers/<int:answer_id>") #brisanje odgovora
@@ -3325,7 +3372,7 @@ def delete_answer(answer_id):
         return jsonify({"message": "Answer deleted"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 @app.put("/api/questions/<int:question_id>") #izmena pitanja
 @role_required(["TEACHER", "ADMIN"])
@@ -3359,7 +3406,7 @@ def update_question(question_id):
         return jsonify({"message": "Question updated"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 @app.put("/api/answers/<int:answer_id>") #izmena odgovora
 @role_required(["TEACHER", "ADMIN"])
@@ -3406,7 +3453,7 @@ def update_answer(answer_id):
         return jsonify({"message": "Answer updated"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 def generate_similar_for_question(question_id, provider, evaluation_batch_id=None):
@@ -4089,7 +4136,7 @@ def set_exam_show_correct_answers(exam_id):
         return jsonify({"message": "Exam updated", "show_correct_answers": bool(value)}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
     finally:
         cursor.close()
@@ -4198,7 +4245,7 @@ def publish_exam(exam_id):
         return jsonify({"message": "Exam published"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 @app.delete("/api/exams/<int:exam_id>") #brisanje testa
 @role_required(["TEACHER", "ADMIN"])
@@ -4277,7 +4324,7 @@ def delete_exam(exam_id):
         return jsonify({"message": "Exam deleted successfully"}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 MAX_TAB_WARNINGS = 1000
 
@@ -4439,7 +4486,7 @@ def start_exam(exam_id):
         }), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
     finally:
         cursor.close()
@@ -4732,7 +4779,7 @@ def submit_exam(exam_id):
         return jsonify(body), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
     finally:
         cursor.close()
@@ -4789,7 +4836,7 @@ def get_exam_results(exam_id):
         return jsonify(results), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 
 @app.get("/api/exams/<int:exam_id>/question-stats") #analiza po pitanjima (samo citanje)
@@ -4930,7 +4977,7 @@ def get_exam_question_stats(exam_id):
                         "pending_answers": pending_answers}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.get("/api/exams/<int:exam_id>/grading") #upisani odgovori na otvorena pitanja, za rucno ocenjivanje
@@ -5008,7 +5055,7 @@ def get_exam_grading(exam_id):
         return jsonify({"exam_id": exam_id, "title": exam["title"], "pending_answers": pending,
                         "anonymous": anonymous, "questions": questions}), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     finally:
         cursor.close()
         conn.close()
@@ -5095,7 +5142,7 @@ def grade_attempt_answer(attempt_answer_id):
         }), 200
     except Exception as e:
         conn.rollback()
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     finally:
         cursor.close()
         conn.close()
@@ -5188,7 +5235,7 @@ def get_pending_grading_summary():
             row["pending_answers"] = int(row["pending_answers"])
         return jsonify({"pending_answers": sum(r["pending_answers"] for r in exams), "exams": exams}), 200
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     finally:
         cursor.close()
         conn.close()
@@ -5309,7 +5356,7 @@ def export_exam_results(exam_id):
         )
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
     
 @app.get("/api/my-results") #prikaz rezultata za studenta
 @jwt_required()
@@ -5347,7 +5394,7 @@ def get_my_results():
         return jsonify(results), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 
 
 @app.get("/api/my-results/<int:attempt_id>") #detalj jednog zavrsenog pokusaja za studenta, po pitanjima
@@ -5490,7 +5537,7 @@ def get_my_result_detail(attempt_id):
         return jsonify({"attempt": attempt, "questions": questions}), 200
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return server_error(e)
 # =========================
 # 9) Run
 # =========================
