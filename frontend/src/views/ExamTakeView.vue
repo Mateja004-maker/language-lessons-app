@@ -1,7 +1,7 @@
 <script>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { getExamDetails, submitExam } from '@/services/api'
+import { getExamDetails, startExam, submitExam } from '@/services/api'
 
 export default {
   setup() {
@@ -20,6 +20,56 @@ export default {
 
     let timerInterval = null
     const MAX_WARNINGS = 3
+
+    // Rok racuna server (POST /exams/:id/start). serverEnd je lokalni trenutak
+    // isteka = sada + remaining_seconds sa servera, pa sat racunara ne utice.
+    // Bez /start (stari backend) tajmer radi kao ranije, od ucitavanja stranice.
+    let serverEnd = null
+
+    // Odgovori i upozorenja se cuvaju u localStorage po pokusaju, da se ne
+    // izgube pri osvezavanju stranice; brisu se posle uspesne predaje.
+    let storageKey = null
+
+    const loadSaved = () => {
+      if (!storageKey) return
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey) || 'null')
+        if (!saved) return
+        const questionIds = new Set((exam.value?.questions || []).map(q => String(q.id)))
+        const restored = {}
+        for (const [questionId, answerId] of Object.entries(saved.answers || {})) {
+          if (questionIds.has(String(questionId))) restored[questionId] = answerId
+        }
+        answers.value = restored
+        tabWarnings.value = Number.isInteger(saved.tab_warnings) ? saved.tab_warnings : 0
+      } catch (err) {
+        console.log('Saved answers error:', err)
+      }
+    }
+
+    const saveProgress = () => {
+      if (!storageKey || result.value) return
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({
+          answers: answers.value,
+          tab_warnings: tabWarnings.value
+        }))
+      } catch (err) {
+        console.log('Save answers error:', err)
+      }
+    }
+
+    const clearSaved = () => {
+      if (!storageKey) return
+      try {
+        localStorage.removeItem(storageKey)
+      } catch (err) {
+        console.log('Clear answers error:', err)
+      }
+    }
+
+    watch(answers, saveProgress, { deep: true })
+    watch(tabWarnings, saveProgress)
     const answeredCount = computed(() => Object.keys(answers.value).length)
 
     const totalQuestions = computed(() => exam.value?.questions?.length || 0)
@@ -111,12 +161,15 @@ export default {
         })
 
         result.value = res.data
+        clearSaved()
 
         if (isFullscreen()) {
           await document.exitFullscreen()
         }
       } catch (err) {
         console.log(err)
+        // 403 posle isteka roka: server je pokusaj zatvorio, sacuvani odgovori vise ne vaze
+        if (err.response?.status === 403) clearSaved()
         error.value =
           err.response?.data?.error ||
           err.response?.data?.message ||
@@ -125,15 +178,21 @@ export default {
     }
 
     const startTimer = () => {
-      if (!exam.value?.duration_minutes) return
+      let finalEnd
 
-      const now = new Date()
-      const durationEnd = new Date(now.getTime() + exam.value.duration_minutes * 60 * 1000)
-      let finalEnd = durationEnd
+      if (serverEnd) {
+        finalEnd = serverEnd
+      } else {
+        if (!exam.value?.duration_minutes) return
 
-      if (exam.value.close_at) {
-        const closeAt = new Date(exam.value.close_at)
-        if (closeAt < durationEnd) finalEnd = closeAt
+        const now = new Date()
+        const durationEnd = new Date(now.getTime() + exam.value.duration_minutes * 60 * 1000)
+        finalEnd = durationEnd
+
+        if (exam.value.close_at) {
+          const closeAt = new Date(exam.value.close_at)
+          if (closeAt < durationEnd) finalEnd = closeAt
+        }
       }
 
       const updateTimer = () => {
@@ -152,8 +211,20 @@ export default {
 
     const loadExam = async () => {
       try {
+        try {
+          const startRes = await startExam(route.params.id)
+          serverEnd = new Date(Date.now() + startRes.data.remaining_seconds * 1000)
+          storageKey = `exam_progress_${route.params.id}_${startRes.data.attempt_id}`
+        } catch (err) {
+          // Ruta /start ne postoji (stari backend): 404/405 bez JSON greske -> stari tok.
+          // Svaka druga greska (rok istekao, test vec uradjen, nije otvoren...) se prikazuje.
+          const status = err.response?.status
+          if (!((status === 404 || status === 405) && !err.response?.data?.error)) throw err
+        }
+
         const res = await getExamDetails(route.params.id)
         exam.value = res.data
+        loadSaved()
 
         if (exam.value.exam_mode) {
           fullscreenRequired.value = true

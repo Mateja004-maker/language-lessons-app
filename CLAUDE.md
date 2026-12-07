@@ -41,6 +41,10 @@ i `docs/PONAVLJANJE_EKSPERIMENTA_OBJASNJENJA.md` (objašnjenja).
   (`PUT /api/users/<id>/subjects`); `PUT /api/profile` ignoriše `subject_ids`.
 - Testovi i pitanja pripadaju predmetu: `exams.subject_id`, `exam_questions.subject_id`
   (banka pitanja, `exam_id IS NULL`), oblasti u `areas`, a veza test ↔ pitanje ide preko `exam_test_questions`.
+- Rad na testu: `POST /api/exams/<id>/start` pravi ili nastavlja `IN_PROGRESS` pokušaj, a rok
+  (min(`started_at` + trajanje, `close_at`), + 2 min za predaju) računa baza. Predaja nastavlja taj pokušaj;
+  bez `/start` radi stari tok. Napušten pokušaj posle roka zatvara se sa 0 poena (`close_expired_attempts`:
+  `/start`, predaja i liste rezultata). Odgovori se do predaje čuvaju samo u `localStorage` studenta.
 - Nasleđe škole jezika:
   - `languages`, `lessons.language_id`, `users.learning_language_id`
     (registracija, izmena i prikaz profila) i `exams.language_id` (više se ne upisuje).

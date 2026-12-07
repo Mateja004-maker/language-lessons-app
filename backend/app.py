@@ -2317,6 +2317,9 @@ def get_exams():
                 conn.close()
                 return jsonify([]), 200
 
+            # napusteni pokusaji posle roka se zatvaraju, pa se test vidi kao uradjen
+            close_expired_attempts_now(student_id=int(user_id))
+
             placeholders = ", ".join(["%s"] * len(subject_ids))
 
             cursor.execute(f"""
@@ -2516,9 +2519,14 @@ def get_exam_details(exam_id):
                 return jsonify({"error": "Exam is not open yet"}), 403
 
             if exam["close_at"] and now > exam["close_at"]:
-                cursor.close()
-                conn.close()
-                return jsonify({"error": "Exam has expired"}), 403
+                # Student koji je poceo test kroz /start i jos je u roku za predaju
+                # (rok + SUBMIT_GRACE_MINUTES) moze ponovo da ucita pitanja
+                # (npr. posle osvezavanja stranice) da bi predao odgovore.
+                attempt = fetch_attempt_timing(cursor, exam_id, int(user_id))
+                if not (attempt and attempt["status"] == "IN_PROGRESS" and attempt["within_grace"]):
+                    cursor.close()
+                    conn.close()
+                    return jsonify({"error": "Exam has expired"}), 403
 
         area_id_raw = request.args.get("area_id")
         area_id = None
@@ -3886,6 +3894,159 @@ def _parse_int_id(value):
     return None
 
 
+# ---------- Tajmer koji racuna server (POST /api/exams/<id>/start) ----------
+# Pokusaj pocinje pozivom /start (IN_PROGRESS, started_at = NOW()). Rok je
+# min(started_at + trajanje, close_at); predaja se prima jos SUBMIT_GRACE_MINUTES
+# posle roka (isto "+ 2 min" kao provera close_at u submit_exam). Sva vremena se
+# racunaju u bazi (NOW()), pa sat studentovog racunara ne utice na rok.
+SUBMIT_GRACE_MINUTES = 2
+ATTEMPT_DEADLINE_SQL = (
+    "LEAST(ea.started_at + INTERVAL e.duration_minutes MINUTE, "
+    "COALESCE(e.close_at, ea.started_at + INTERVAL e.duration_minutes MINUTE))"
+)
+ATTEMPT_EXPIRED_ERROR = "Exam time has expired; the attempt was closed with 0 points"
+
+
+def close_expired_attempts(cursor, exam_id=None, student_id=None):
+    """Zatvara napustene IN_PROGRESS pokusaje kojima je prosao rok + SUBMIT_GRACE_MINUTES:
+    COMPLETED, 0 poena, total_points = zbir poena testa, submitted_at = NOW().
+    Bez ovoga bi student ostao zakljucan (UNIQUE exam_id + student_id).
+    Filtrira po testu i/ili studentu; vraca broj zatvorenih. Commit radi pozivalac."""
+    conditions, params = [], []
+    if exam_id is not None:
+        conditions.append("ea.exam_id = %s")
+        params.append(exam_id)
+    if student_id is not None:
+        conditions.append("ea.student_id = %s")
+        params.append(student_id)
+    extra = "".join(f" AND {c}" for c in conditions)
+    cursor.execute(f"""
+        UPDATE exam_attempts ea
+        JOIN exams e ON e.id = ea.exam_id
+        SET ea.status = 'COMPLETED',
+            ea.score = 0,
+            ea.total_points = (
+                SELECT COALESCE(SUM(eq.points), 0)
+                FROM exam_test_questions etq
+                JOIN exam_questions eq ON eq.id = etq.question_id
+                WHERE etq.exam_id = ea.exam_id
+            ),
+            ea.submitted_at = NOW()
+        WHERE ea.status = 'IN_PROGRESS'
+          AND NOW() > {ATTEMPT_DEADLINE_SQL} + INTERVAL {SUBMIT_GRACE_MINUTES} MINUTE
+          {extra}
+    """, tuple(params))
+    return cursor.rowcount
+
+
+def close_expired_attempts_now(exam_id=None, student_id=None):
+    """close_expired_attempts u sopstvenoj konekciji, sa commit-om (za rute koje listaju)."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+    try:
+        closed = close_expired_attempts(cur, exam_id, student_id)
+        conn.commit()
+        return closed
+    finally:
+        cur.close()
+        conn.close()
+
+
+def fetch_attempt_timing(cursor, exam_id, student_id):
+    """Pokusaj studenta za test sa rokom: {id, status, started_at, deadline,
+    remaining_seconds, within_grace} ili None."""
+    cursor.execute(f"""
+        SELECT ea.id, ea.status, ea.started_at,
+               {ATTEMPT_DEADLINE_SQL} AS deadline,
+               TIMESTAMPDIFF(SECOND, NOW(), {ATTEMPT_DEADLINE_SQL}) AS remaining_seconds,
+               NOW() <= {ATTEMPT_DEADLINE_SQL} + INTERVAL {SUBMIT_GRACE_MINUTES} MINUTE AS within_grace
+        FROM exam_attempts ea
+        JOIN exams e ON e.id = ea.exam_id
+        WHERE ea.exam_id = %s AND ea.student_id = %s
+    """, (exam_id, student_id))
+    return cursor.fetchone()
+
+
+@app.post("/api/exams/<int:exam_id>/start") #student pocinje (ili nastavlja) test; rok racuna server
+@role_required(["STUDENT"])
+def start_exam(exam_id):
+    student_id = int(get_jwt_identity())
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    try:
+        cursor.execute("""
+            SELECT id, subject_id, is_published, open_at, close_at, duration_minutes
+            FROM exams
+            WHERE id = %s
+        """, (exam_id,))
+        exam = cursor.fetchone()
+
+        if not exam:
+            return jsonify({"error": "Exam not found"}), 404
+
+        if exam["is_published"] != 1:
+            return jsonify({"error": "Exam is not published"}), 403
+
+        if not user_has_subject(student_id, exam["subject_id"], "STUDENT"):
+            return jsonify({"error": "You can access only exams for your subjects"}), 403
+
+        closed = close_expired_attempts(cursor, exam_id, student_id)
+        conn.commit()
+        if closed:
+            return jsonify({"error": ATTEMPT_EXPIRED_ERROR}), 403
+
+        attempt = fetch_attempt_timing(cursor, exam_id, student_id)
+
+        if attempt and attempt["status"] != "IN_PROGRESS":
+            return jsonify({"error": "You already took this exam"}), 400
+
+        resumed = attempt is not None
+        if not resumed:
+            # Nov pokusaj: iste provere termina kao get_exam_details za studenta.
+            cursor.execute("SELECT NOW() AS now_time")
+            now = cursor.fetchone()["now_time"]
+
+            if exam["open_at"] and now < exam["open_at"]:
+                return jsonify({"error": "Exam is not open yet"}), 403
+
+            if exam["close_at"] and now > exam["close_at"]:
+                return jsonify({"error": "Exam has expired"}), 403
+
+            try:
+                cursor.execute("""
+                    INSERT INTO exam_attempts (exam_id, student_id, status, started_at)
+                    VALUES (%s, %s, 'IN_PROGRESS', NOW())
+                """, (exam_id, student_id))
+                conn.commit()
+            except mysql.connector.IntegrityError as e:
+                conn.rollback()
+                # istovremeni drugi /start istog studenta je vec napravio pokusaj
+                if e.errno != 1062:
+                    raise
+
+            attempt = fetch_attempt_timing(cursor, exam_id, student_id)
+            if not attempt or attempt["status"] != "IN_PROGRESS":
+                return jsonify({"error": "You already took this exam"}), 400
+
+        return jsonify({
+            "attempt_id": attempt["id"],
+            "resumed": resumed,
+            "started_at": attempt["started_at"].isoformat(sep=" "),
+            "deadline": attempt["deadline"].isoformat(sep=" "),
+            "remaining_seconds": max(0, int(attempt["remaining_seconds"])),
+            "grace_seconds": SUBMIT_GRACE_MINUTES * 60,
+        }), 200
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+    finally:
+        cursor.close()
+        conn.close()
+
+
 @app.post("/api/exams/<int:exam_id>/submit") #student kad radi test, da ga submituje
 @role_required(["STUDENT"])
 def submit_exam(exam_id):
@@ -3912,6 +4073,13 @@ def submit_exam(exam_id):
 
         if not user_has_subject(int(student_id), exam["subject_id"], "STUDENT"):
             return jsonify({"error": "You can access only exams for your subjects"}), 403
+
+        # Pokusaj zapocet kroz /start kome je prosao rok + SUBMIT_GRACE_MINUTES se
+        # zatvara sa 0 poena, a kasna predaja se odbija.
+        closed = close_expired_attempts(cursor, exam_id, int(student_id))
+        conn.commit()
+        if closed:
+            return jsonify({"error": ATTEMPT_EXPIRED_ERROR}), 403
 
         # Vreme iz baze (NOW()), isto kao provera u get_exam_details.
         cursor.execute("SELECT NOW() AS now_time")
@@ -4009,15 +4177,37 @@ def submit_exam(exam_id):
         total_row = cursor.fetchone()
         total = total_row["total"] or 0
 
+        # Pokusaj zapocet kroz /start (IN_PROGRESS) se nastavlja; bez /start se
+        # pokusaj pravi ovde, kao ranije.
+        cursor.execute("""
+            SELECT id, status
+            FROM exam_attempts
+            WHERE exam_id = %s AND student_id = %s
+        """, (exam_id, student_id))
+        started = cursor.fetchone()
+
         # Ceo upis (pokusaj, odgovori, bodovi) u jednoj transakciji
         try:
-            cursor.execute("""
-                INSERT INTO exam_attempts
-                (exam_id, student_id, status)
-                VALUES (%s, %s, 'IN_PROGRESS')
-            """, (exam_id, student_id))
+            if started and started["status"] == "IN_PROGRESS":
+                attempt_id = started["id"]
+                # Uslovni UPDATE zakljucava red: druga istovremena predaja ceka,
+                # pa vidi COMPLETED i dobija 0 promenjenih redova.
+                cursor.execute("""
+                    UPDATE exam_attempts
+                    SET status = 'COMPLETED'
+                    WHERE id = %s AND status = 'IN_PROGRESS'
+                """, (attempt_id,))
+                if cursor.rowcount != 1:
+                    conn.rollback()
+                    return jsonify({"error": "You already took this exam"}), 409
+            else:
+                cursor.execute("""
+                    INSERT INTO exam_attempts
+                    (exam_id, student_id, status)
+                    VALUES (%s, %s, 'IN_PROGRESS')
+                """, (exam_id, student_id))
 
-            attempt_id = cursor.lastrowid
+                attempt_id = cursor.lastrowid
 
             for question_id, answer_id, is_correct, points_awarded in graded:
                 cursor.execute("""
@@ -4093,6 +4283,9 @@ def get_exam_results(exam_id):
                 conn.close()
                 return jsonify({"error": "You can view results only for your assigned subjects"}), 403
 
+        close_expired_attempts(cursor, exam_id=exam_id)
+        conn.commit()  # i novi snimak za citanje ispod
+
         cursor.execute("""
             SELECT
                 ea.id,
@@ -4146,6 +4339,10 @@ def get_exam_question_stats(exam_id):
             if get_jwt().get("role") == "TEACHER" and not user_has_subject(
                     int(get_jwt_identity()), exam_row["subject_id"], "TEACHER"):
                 return jsonify({"error": "You can view results only for your assigned subjects"}), 403
+
+            # isto kao lista rezultata: napusteni pokusaji posle roka se zatvaraju
+            close_expired_attempts(cursor, exam_id=exam_id)
+            conn.commit()  # i novi snimak za citanje ispod
 
             cursor.execute("""
                 SELECT COUNT(*) AS n FROM exam_attempts
@@ -4244,6 +4441,9 @@ def export_exam_results(exam_id):
                 conn.close()
                 return jsonify({"error": "You can export results only for your assigned subjects"}), 403
 
+        close_expired_attempts(cursor, exam_id=exam_id)
+        conn.commit()  # i novi snimak za citanje ispod
+
         cursor.execute("""
             SELECT title
             FROM exams
@@ -4339,11 +4539,13 @@ def get_my_results():
     try:
         user_id = get_jwt_identity()
 
+        close_expired_attempts_now(student_id=int(user_id))
+
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
 
         cursor.execute("""
-            SELECT 
+            SELECT
                 ea.id,
                 ea.exam_id,
                 ea.score,

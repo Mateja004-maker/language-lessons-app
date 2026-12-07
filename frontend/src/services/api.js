@@ -71,6 +71,10 @@ export const publishExam = (id) =>
 
 export const deleteExam = (id) => api.delete(`/exams/${id}`)
 
+// pocetak (ili nastavak) pokusaja: server vraca attempt_id i remaining_seconds
+export const startExam = (examId) =>
+  api.post(`/exams/${examId}/start`)
+
 export const submitExam = (examId, data) =>
   api.post(`/exams/${examId}/submit`, data)
 
