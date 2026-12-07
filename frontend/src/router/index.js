@@ -15,7 +15,6 @@ import ExamDetailsView from '@/views/ExamDetailsView.vue'
 import ExamTakeView from '@/views/ExamTakeView.vue'
 import ExamResultsView from '@/views/ExamResultsView.vue'
 import MyResultsView from '@/views/MyResultsView.vue'
-import TestAiGenerisanjeView from '@/views/TestAiGenerisanjeView.vue'
 import SubjectsView from '@/views/SubjectsView.vue'
 import SubjectAreasView from '@/views/SubjectAreasView.vue'
 import AiProposalsListView from '@/views/AiProposalsListView.vue'
@@ -64,9 +63,6 @@ const routes = [
     { path: '/my-results', name: 'my-results', component: MyResultsView, meta: { requiresAuth: true, roles: ['STUDENT'] } },
 
     { path: '/my-results/:attemptId', name: 'my-result-detail', component: MyResultDetailView, meta: { requiresAuth: true, roles: ['STUDENT'] } },
-
-    // Privremeni test-ekran za AI generisanje pitanja - samo rucno otvaranje, ne ide u navbar
-    { path: '/test-ai-generisanje', name: 'test-ai-generisanje', component: TestAiGenerisanjeView, meta: { requiresAuth: true, roles: ['TEACHER', 'ADMIN'] } },
 
     { path: '/predmeti', name: 'subjects', component: SubjectsView, meta: { requiresAuth: true, roles: ['TEACHER', 'ADMIN'] } },
 
