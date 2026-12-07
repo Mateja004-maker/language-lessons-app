@@ -58,7 +58,17 @@ i `docs/PONAVLJANJE_EKSPERIMENTA_OBJASNJENJA.md` (objašnjenja).
   `answer_id` NULL i `graded_at` NULL dok ga nastavnik ne oceni (`GET /api/exams/<id>/grading`,
   `PUT /api/attempt-answers/<id>/grade`, ponovni zbir u `recompute_attempt_grading`). Pokušaj ostaje `COMPLETED`
   (od toga zavisi `student_completed_question` za AI objašnjenja), a `exam_attempts.needs_grading` = 1 znači
-  "Čeka ocenu" (frontend: `services/resultStatus.js`). Programski zadaci još ne mogu u test.
+  "Čeka ocenu" (frontend: `services/resultStatus.js`).
+- Faza 2 (migracija 26): ocena ima neobavezan `grader_comment` (student ga vidi u detalju rezultata tek posle ocene),
+  `graded_by` i `graded_at` (menjaju se pri svakoj izmeni ocene). `GET .../grading` daje i `reference_solution` i
+  `teacher_explanation` pitanja, a `?anonymous=1` skriva ime studenta ("Student N"). `question-stats` za otvorena pitanja
+  daje `avg_points` i `points_distribution` (samo ocenjeni odgovori). `GET /api/grading/pending` = neocenjeni odgovori po
+  testu (početna strana nastavnika). Uz "prikaži tačne odgovore" posle zatvaranja testa student dobija `reference_answer`
+  otvorenog pitanja.
+- Programski zadatak u testu: samo ako ima `reference_solution` (objavljivanje). Student šalje kod u `text_answers` i
+  jezik u `answer_languages` (podrazumevano python; `exam_attempt_answers.answer_language`). Nastavnik može da pokrene
+  Python kod nad test primerima (`POST /api/attempt-answers/<id>/run-tests`, `code_executor` se samo koristi; ništa se
+  ne upisuje), a poene upisuje ručno. Kod studenta se ne pokreće automatski pri predaji (code_executor nije sandbox).
 - Nasleđe škole jezika:
   - `languages`, `lessons.language_id`, `users.learning_language_id`
     (registracija, izmena i prikaz profila) i `exams.language_id` (više se ne upisuje).

@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getMyResultDetail, getQuestionExplanation, rateExplanationArtifact } from '@/services/api'
 import { formatDbDate } from '@/services/explanationHelpers'
 import { resultStatus } from '@/services/resultStatus'
+import { languageLabel } from '@/services/examAnswers'
 
 const route = useRoute()
 const router = useRouter()
@@ -181,7 +182,13 @@ onMounted(loadAttempt)
           </div>
 
           <div class="mt-2 text-muted small">
-            <template v-if="q.answered && q.question_type !== 'mc'">
+            <template v-if="q.answered && q.question_type === 'programming'">
+              Tvoj kod<template v-if="q.answer_language"> ({{ languageLabel(q.answer_language) }})</template>:
+              <pre class="text-body code-block border rounded p-2 mt-1 mb-1">{{ q.student_answer_text }}</pre>
+              <template v-if="q.pending">Čeka ocenu · najviše {{ q.points }} poena</template>
+              <template v-else>{{ q.points_awarded }} / {{ q.points }} poena</template>
+            </template>
+            <template v-else-if="q.answered && q.question_type !== 'mc'">
               Tvoj odgovor:
               <div class="text-body pre-wrap border rounded p-2 mt-1 mb-1">{{ q.student_answer_text }}</div>
               <template v-if="q.pending">Čeka ocenu · najviše {{ q.points }} poena</template>
@@ -198,6 +205,22 @@ onMounted(loadAttempt)
           <div v-if="q.correct_answers && q.correct_answers.length" class="mt-1 small text-success">
             <i class="fa-solid fa-check me-1"></i>
             Tačan odgovor: <span class="fw-semibold">{{ q.correct_answers.join(', ') }}</span>
+          </div>
+
+          <!-- komentar nastavnika uz rucnu ocenu (backend ga salje tek kad je odgovor ocenjen) -->
+          <div v-if="q.grader_comment" class="mt-2 p-2 border rounded border-primary-subtle small">
+            <div class="fw-semibold mb-1">
+              <i class="fa-solid fa-comment me-1"></i>
+              Komentar nastavnika
+            </div>
+            <div class="pre-wrap">{{ q.grader_comment }}</div>
+          </div>
+
+          <!-- referentni odgovor otvorenog pitanja: pod istim uslovom kao tacni odgovori -->
+          <div v-if="q.reference_answer" class="mt-2 small text-success">
+            <i class="fa-solid fa-check me-1"></i>
+            Referentni odgovor:
+            <div class="text-body pre-wrap border border-success-subtle rounded p-2 mt-1">{{ q.reference_answer }}</div>
           </div>
 
           <!-- objasnjenje koje je napisao nastavnik (odvojeno od AI objasnjenja ispod) -->

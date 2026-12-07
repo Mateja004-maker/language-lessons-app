@@ -142,8 +142,11 @@ export default {
       if (!exam.value) return false
       if (!exam.value.questions.length) return false
 
+      // isto kao backend (PUT /api/exams/<id>/publish): programski zadatak samo sa referentnim resenjem
       return exam.value.questions.every(q =>
-        q.question_type === 'open' || (q.answers.length >= 2 && q.answers.some(a => a.is_correct))
+        q.question_type === 'open' ||
+        (q.question_type === 'programming' && q.has_reference_solution) ||
+        (q.answers.length >= 2 && q.answers.some(a => a.is_correct))
       )
     })
 
@@ -479,6 +482,14 @@ export default {
             <span class="badge bg-light text-dark border me-1">Otvoreno pitanje</span>
             Student upisuje odgovor; ocenjuje se ručno posle predaje.
           </div>
+          <div v-else-if="q.question_type === 'programming'" class="mt-2 text-muted small">
+            <span class="badge bg-light text-dark border me-1">Programski zadatak</span>
+            Student piše kod; ocenjuje se ručno posle predaje (Python kod može da se pokrene nad test primerima).
+            <div v-if="!q.has_reference_solution" class="text-danger mt-1">
+              <i class="fa-solid fa-triangle-exclamation me-1"></i>
+              Nema referentno rešenje, pa test ne može da se objavi. Rešenje se dodaje na stranici Predmeti (banka pitanja).
+            </div>
+          </div>
 
           <div class="mt-3">
             <div
@@ -518,7 +529,8 @@ export default {
         </button>
 
         <div v-if="!canPublish" class="text-muted small mt-2">
-          Za objavljivanje dodaj bar jedno pitanje sa dva odgovora, od kojih je jedan tačan.
+          Za objavljivanje dodaj bar jedno pitanje. Pitanje sa ponuđenim odgovorima mora imati bar dva odgovora,
+          od kojih je jedan tačan, a programski zadatak referentno rešenje.
         </div>
       </div>
     </div>

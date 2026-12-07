@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { getExamResults, exportExamResults, getExamDetails, getExamQuestionStats } from '@/services/api'
 import { formatDbDate } from '@/services/explanationHelpers'
 import { resultStatus } from '@/services/resultStatus'
+import { distributionBars } from '@/services/examAnswers'
 
 export default {
   components: { PageHeader },
@@ -90,6 +91,7 @@ export default {
       statsError,
       pctClass,
       choiceLabel,
+      distributionBars,
       statusOf,
       // dd.mm.yyyy. hh:mm, isto kao na stranici Testovi
       formatDbDate
@@ -237,9 +239,27 @@ export default {
                 </td>
                 <td class="distribution-cell">
                   <div v-if="q.question_type !== 'mc'" class="small">
-                    <span class="badge bg-light text-dark border me-1">Otvoreno pitanje</span>
+                    <span class="badge bg-light text-dark border me-1">
+                      {{ q.question_type === 'programming' ? 'Programski zadatak' : 'Otvoreno pitanje' }}
+                    </span>
                     Odgovorilo {{ q.answered }}, ocenjeno {{ q.graded }}
                     <span v-if="q.pending" class="badge bg-warning text-dark ms-1">čeka ocenu: {{ q.pending }}</span>
+                    <!-- prosek i raspodela poena: samo ocenjeni odgovori -->
+                    <template v-if="q.graded">
+                      <div class="mt-2">
+                        Prosek: <strong>{{ q.avg_points }}</strong> / {{ q.points }} poena
+                        <span class="text-muted">(ocenjenih odgovora: {{ q.graded }})</span>
+                      </div>
+                      <div class="points-distribution mt-1" :aria-label="`Raspodela poena za pitanje ${index + 1}`">
+                        <div v-for="b in distributionBars(q.points_distribution)" :key="b.points" class="points-row">
+                          <span class="points-label">{{ b.points }} p.</span>
+                          <div class="points-bar-track">
+                            <div class="points-bar" :style="{ width: b.pct + '%' }"></div>
+                          </div>
+                          <span class="points-count">{{ b.count }}</span>
+                        </div>
+                      </div>
+                    </template>
                   </div>
                   <div v-else-if="!q.answers.length" class="text-muted small">Pitanje nema ponuđene odgovore.</div>
                   <div
@@ -272,6 +292,36 @@ export default {
 </template>
 
 <style scoped>
+.points-row {
+  display: grid;
+  grid-template-columns: 3rem 1fr 2rem;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 2px;
+}
+
+.points-label,
+.points-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.points-count {
+  text-align: right;
+}
+
+.points-bar-track {
+  background: var(--bs-light);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 3px;
+  height: 0.75rem;
+  overflow: hidden;
+}
+
+.points-bar {
+  background: var(--bs-primary);
+  height: 100%;
+}
+
 .question-cell {
   min-width: 220px;
   max-width: 380px;

@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getExamDetails, startExam, submitExam } from '@/services/api'
+import { PROGRAMMING_LANGUAGES, DEFAULT_PROGRAMMING_LANGUAGE, buildSubmitPayload } from '@/services/examAnswers'
 import {
   MAX_WARNINGS,
   createWarningTracker,
@@ -17,6 +18,8 @@ export default {
     const answers = ref({})
     // upisani odgovori na otvorena pitanja (question_type 'open'): {question_id: tekst}
     const textAnswers = ref({})
+    // jezik koda za programske zadatke (question_type 'programming'): {question_id: 'python' | ...}
+    const answerLanguages = ref({})
     const result = ref(null)
     const error = ref('')
     const isSubmitting = ref(false)
@@ -58,6 +61,13 @@ export default {
           if (questionIds.has(String(questionId)) && typeof text === 'string') restoredText[questionId] = text
         }
         textAnswers.value = restoredText
+        const restoredLanguages = {}
+        for (const [questionId, language] of Object.entries(saved.answer_languages || {})) {
+          if (questionIds.has(String(questionId)) && PROGRAMMING_LANGUAGES.some(l => l.value === language)) {
+            restoredLanguages[questionId] = language
+          }
+        }
+        answerLanguages.value = restoredLanguages
         tabWarnings.value = Number.isInteger(saved.tab_warnings) ? saved.tab_warnings : 0
         return { leftPage: saved.left_page === true }
       } catch (err) {
@@ -72,6 +82,7 @@ export default {
         localStorage.setItem(storageKey, JSON.stringify({
           answers: answers.value,
           text_answers: textAnswers.value,
+          answer_languages: answerLanguages.value,
           tab_warnings: tabWarnings.value,
           left_page: leftPage
         }))
@@ -91,11 +102,30 @@ export default {
 
     watch(answers, () => saveProgress(), { deep: true })
     watch(textAnswers, () => saveProgress(), { deep: true })
+    watch(answerLanguages, () => saveProgress(), { deep: true })
     watch(tabWarnings, () => saveProgress())
 
     const isOpen = (question) => question.question_type === 'open'
+    const isProgramming = (question) => question.question_type === 'programming'
+    const isWritten = (question) => isOpen(question) || isProgramming(question)
     const isAnswered = (question) =>
-      isOpen(question) ? Boolean((textAnswers.value[question.id] || '').trim()) : Boolean(answers.value[question.id])
+      isWritten(question) ? Boolean((textAnswers.value[question.id] || '').trim()) : Boolean(answers.value[question.id])
+    const languageOf = (question) => answerLanguages.value[question.id] || DEFAULT_PROGRAMMING_LANGUAGE
+    const setLanguage = (question, language) => {
+      answerLanguages.value = { ...answerLanguages.value, [question.id]: language }
+    }
+
+    // Tab u polju za kod upisuje 4 razmaka umesto prelaska na sledece polje
+    const insertIndent = (event, question) => {
+      const el = event.target
+      const value = textAnswers.value[question.id] || ''
+      const start = el.selectionStart
+      const end = el.selectionEnd
+      textAnswers.value[question.id] = value.slice(0, start) + '    ' + value.slice(end)
+      requestAnimationFrame(() => {
+        el.selectionStart = el.selectionEnd = start + 4
+      })
+    }
     const answeredCount = computed(() => (exam.value?.questions || []).filter(isAnswered).length)
 
     const totalQuestions = computed(() => exam.value?.questions?.length || 0)
@@ -209,11 +239,13 @@ export default {
 
         if (timerInterval) clearInterval(timerInterval)
 
-        const res = await submitExam(route.params.id, {
+        const res = await submitExam(route.params.id, buildSubmitPayload({
+          questions: exam.value?.questions || [],
           answers: answers.value,
-          text_answers: textAnswers.value,
-          tab_warnings: tabWarnings.value
-        })
+          textAnswers: textAnswers.value,
+          answerLanguages: answerLanguages.value,
+          tabWarnings: tabWarnings.value
+        }))
 
         result.value = res.data
         clearSaved()
@@ -326,7 +358,12 @@ export default {
       answers,
       textAnswers,
       isOpen,
+      isProgramming,
       isAnswered,
+      languageOf,
+      setLanguage,
+      insertIndent,
+      PROGRAMMING_LANGUAGES,
       result,
       submit,
       error,
@@ -454,7 +491,7 @@ export default {
         <div>Poeni: {{ result.score }} / {{ result.total }}</div>
         <p v-if="result.needs_grading" class="mt-2 mb-0">
           <i class="fa-solid fa-hourglass-half me-1"></i>
-          Odgovori na otvorena pitanja čekaju ocenu nastavnika. Poeni za sada važe samo za pitanja sa
+          Odgovori na otvorena pitanja i programske zadatke čekaju ocenu nastavnika. Poeni za sada važe samo za pitanja sa
           ponuđenim odgovorima; konačan rezultat videćete u Mojim rezultatima posle ocenjivanja.
         </p>
         <div>Upozorenja: {{ tabWarnings }}</div>
@@ -496,6 +533,37 @@ export default {
                 rows="5"
                 maxlength="10000"
                 :disabled="isSubmitting"
+              ></textarea>
+            </div>
+
+            <!-- programski zadatak: student pise kod; nastavnik ga ocenjuje (Python kod moze i da pokrene nad test primerima) -->
+            <div v-else-if="isProgramming(question)">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <label class="form-label small text-muted mb-0" :for="'code-language-' + question.id">Jezik</label>
+                <select
+                  :id="'code-language-' + question.id"
+                  class="form-select form-select-sm w-auto"
+                  :value="languageOf(question)"
+                  :disabled="isSubmitting"
+                  @change="setLanguage(question, $event.target.value)"
+                >
+                  <option v-for="lang in PROGRAMMING_LANGUAGES" :key="lang.value" :value="lang.value">{{ lang.label }}</option>
+                </select>
+                <span class="small text-muted">
+                  Program čita ulaz sa standardnog ulaza i ispisuje rezultat. Kod ocenjuje nastavnik posle predaje.
+                </span>
+              </div>
+              <textarea
+                :id="'code-answer-' + question.id"
+                v-model="textAnswers[question.id]"
+                class="form-control code-input"
+                rows="12"
+                maxlength="10000"
+                spellcheck="false"
+                autocomplete="off"
+                aria-label="Kod"
+                :disabled="isSubmitting"
+                @keydown.tab.prevent="insertIndent($event, question)"
               ></textarea>
             </div>
 
@@ -544,3 +612,11 @@ export default {
     </div>
   </div>
 </template>
+<style scoped>
+.code-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9rem;
+  white-space: pre;
+  tab-size: 4;
+}
+</style>

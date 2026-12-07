@@ -38,6 +38,9 @@ Posle migracije 24 `schema.sql` je ponovo izvučen; razlika je samo `exam_questi
 Migracija 25 je proverena na probnoj bazi (učitan `schema.sql`, migracija pokrenuta dva puta); `schema.sql` je
 usklađen prema izlazu mysqldump-a (`exam_attempt_answers.answer_id` NULL, `answer_text`, `graded_at`,
 `exam_attempts.needs_grading`).
+Migracija 26 je proverena na probnoj bazi (učitan `schema.sql`, migracija pokrenuta dva puta); `schema.sql` je
+usklađen prema izlazu mysqldump-a (`exam_attempt_answers.answer_language`, `grader_comment`, `graded_by`,
+indeks i strani ključ `fk_exam_attempt_answers_graded_by`).
 
 Kada se šema promeni, `schema.sql` se ponovo izvlači iz baze:
 `mysqldump --no-data --skip-comments --skip-dump-date --skip-add-drop-table`.
@@ -85,6 +88,7 @@ Pravila:
 | 23 | `migration_exams_show_correct_answers.sql` | `exams.show_correct_answers` TINYINT(1) NOT NULL DEFAULT 0: student posle zatvaranja testa vidi tačne odgovore; postojeći testovi dobijaju 0; može da se pokrene ponovo | 10 |
 | 24 | `migration_exam_questions_teacher_explanation.sql` | `exam_questions.teacher_explanation` TEXT NULL (objašnjenje nastavnika, student ga vidi posle predaje; ne ulazi u eksperiment); postojeća pitanja ostaju bez objašnjenja; može da se pokrene ponovo | 8 |
 | 25 | `migration_open_question_answers.sql` | otvorena pitanja u testu: `exam_attempt_answers.answer_id` NULL-dozvoljen, `answer_text`, `graded_at`; `exam_attempts.needs_grading`; postojeći redovi ostaju isti; može da se pokrene ponovo; rollback samo ako nema upisanih odgovora (vidi komentar) | — |
+| 26 | `migration_open_question_grading_details.sql` | otvorena pitanja, faza 2: `exam_attempt_answers.answer_language` (jezik koda programskog zadatka), `grader_comment`, `graded_by` + FK na `users` (ON DELETE SET NULL); postojeći redovi dobijaju NULL; može da se pokrene ponovo | 25 |
 
 Redosled prati datume kada su fajlovi dodati u git, uz jedan izuzetak: broj 5
 (`ai_generation_base_VERIFIED`) je u git dodat tek 2026-09-02. Tada je zapisana

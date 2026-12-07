@@ -46,7 +46,7 @@ mysql -u root language_learning < db/reference_data.sql
 mysql -u root language_learning < db/seed.sql
 ```
 
-- `schema.sql` već sadrži sve migracije (poslednja je 25, otvorena pitanja u testu). Redosled
+- `schema.sql` već sadrži sve migracije (poslednja je 26, komentar i autor ocene otvorenih pitanja). Redosled
   migracija za staru bazu je u [db/MIGRATIONS.md](db/MIGRATIONS.md).
 ### Prvi administrator
 
@@ -230,6 +230,7 @@ python tests/verify_correct_answers.py
 python tests/verify_programming_question.py
 python tests/verify_teacher_explanation.py
 python tests/verify_open_questions.py
+python tests/verify_open_questions_phase2.py
 ```
 
 Svaki skript na kraju ispisuje zbir (`Ukupno: N, palo: 0` ili `N/N OK`). Ako nešto

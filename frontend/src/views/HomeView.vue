@@ -192,6 +192,23 @@ const aiCards = computed(() => [
 ].filter(Boolean))
 
 onMounted(loadAiCounts)
+
+// Nastavnik: upisani odgovori (otvorena pitanja, programski zadaci) koji cekaju ocenu,
+// po testu (GET /api/grading/pending). Ako ruta vrati gresku, kartica se ne prikazuje.
+const pendingGrading = ref(null)
+
+async function loadPendingGrading() {
+  if (role !== 'TEACHER') return
+  try {
+    const { data } = await api.get('/grading/pending')
+    pendingGrading.value = data
+  } catch (err) {
+    console.error(err)
+    pendingGrading.value = null
+  }
+}
+
+onMounted(loadPendingGrading)
 </script>
 
 <template>
@@ -380,6 +397,39 @@ onMounted(loadAiCounts)
 
       <!-- TEACHER -->
       <template v-else-if="role === 'TEACHER'">
+        <div v-if="pendingGrading" class="dashboard-card p-4 mb-4">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+            <div class="section-title m-0">
+              <i class="fa-solid fa-pen-to-square me-2"></i>
+              Odgovori koji čekaju ocenu
+            </div>
+            <span
+              class="badge fs-6"
+              :class="pendingGrading.pending_answers > 0 ? 'bg-warning text-dark' : 'bg-success'"
+            >
+              {{ pendingGrading.pending_answers }}
+            </span>
+          </div>
+          <p v-if="!pendingGrading.exams.length" class="text-muted mb-0">
+            Svi upisani odgovori su ocenjeni.
+          </p>
+          <ul v-else class="list-unstyled mb-0">
+            <li
+              v-for="e in pendingGrading.exams"
+              :key="e.exam_id"
+              class="d-flex justify-content-between align-items-center gap-2 py-2 border-top"
+            >
+              <span>
+                <span class="fw-semibold">{{ e.title }}</span>
+                <span v-if="e.subject_name" class="text-muted small ms-1">({{ e.subject_name }})</span>
+              </span>
+              <router-link :to="`/exams/${e.exam_id}/ocenjivanje`" class="btn btn-sm btn-outline-primary flex-shrink-0">
+                Oceni ({{ e.pending_answers }})
+              </router-link>
+            </li>
+          </ul>
+        </div>
+
         <div class="row g-4 mb-4">
           <div class="col-12 col-md-6">
             <div class="dashboard-card stat-card stat-solid stat-solid-2 h-100">

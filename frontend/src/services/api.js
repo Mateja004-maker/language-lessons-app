@@ -104,12 +104,22 @@ export const getExamResults = (examId) =>
 export const getExamQuestionStats = (examId) =>
   api.get(`/exams/${examId}/question-stats`)
 
-// rucno ocenjivanje upisanih odgovora na otvorena pitanja
-export const getExamGrading = (examId) =>
-  api.get(`/exams/${examId}/grading`)
+// rucno ocenjivanje upisanih odgovora na otvorena pitanja i programske zadatke;
+// anonymous: bez imena studenta (oznaka "Student N")
+export const getExamGrading = (examId, { anonymous = false } = {}) =>
+  api.get(`/exams/${examId}/grading`, anonymous ? { params: { anonymous: 1 } } : undefined)
 
-export const gradeAttemptAnswer = (attemptAnswerId, points) =>
-  api.put(`/attempt-answers/${attemptAnswerId}/grade`, { points })
+// comment je neobavezan: bez njega postojeci komentar ostaje, null ili '' ga brise
+export const gradeAttemptAnswer = (attemptAnswerId, points, comment) =>
+  api.put(`/attempt-answers/${attemptAnswerId}/grade`, comment === undefined ? { points } : { points, comment })
+
+// pokretanje studentovog Python koda nad test primerima (samo pomoc, nista se ne upisuje)
+export const runAttemptAnswerTests = (attemptAnswerId) =>
+  api.post(`/attempt-answers/${attemptAnswerId}/run-tests`)
+
+// broj upisanih odgovora koji cekaju ocenu, po testu (pocetna strana nastavnika)
+export const getPendingGrading = () =>
+  api.get('/grading/pending')
 
 export const getMyResults = () =>
   api.get('/my-results')
