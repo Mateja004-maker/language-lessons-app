@@ -10,6 +10,7 @@ export default {
   setup() {
     const results = ref([])
     const loading = ref(true)
+    const pageError = ref('')
 
     const loadResults = async () => {
       try {
@@ -17,7 +18,7 @@ export default {
         results.value = res.data
       } catch (err) {
         console.error(err)
-        alert('Učitavanje rezultata nije uspelo.')
+        pageError.value = 'Učitavanje rezultata nije uspelo.'
       } finally {
         loading.value = false
       }
@@ -28,7 +29,7 @@ export default {
     // Položeno / Nije položeno / Čeka ocenu (zajednicko pravilo za sve ekrane)
     const statusOf = (r) => resultStatus({ score: r.score, total: r.total, needsGrading: r.needs_grading })
 
-    return { results, loading, statusOf }
+    return { results, loading, statusOf, pageError }
   }
 }
 </script>
@@ -36,6 +37,8 @@ export default {
 <template>
   <div class="container py-4">
     <PageHeader title="Moji rezultati" />
+
+    <div v-if="pageError" class="alert alert-danger">{{ pageError }}</div>
 
     <div v-if="loading">Učitavanje...</div>
 

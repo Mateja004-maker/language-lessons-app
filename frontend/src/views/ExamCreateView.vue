@@ -26,6 +26,8 @@ export default {
     const isAdmin = computed(() => role === 'ADMIN')
 
     const teacherSubjects = ref([])
+    // greska pri ucitavanju forme ili pravljenju testa (poruka na stranici, umesto alert())
+    const pageError = ref('')
 
     onMounted(async () => {
       try {
@@ -51,11 +53,12 @@ export default {
         }
       } catch (err) {
         console.error(err)
-        alert('Učitavanje forme nije uspelo.')
+        pageError.value = 'Učitavanje forme nije uspelo.'
       }
     })
 
     const submit = async () => {
+      pageError.value = ''
       try {
         const res = await createExam({
           title: title.value,
@@ -72,7 +75,7 @@ export default {
         router.push(`/exams/${res.data.exam_id}`)
       } catch (err) {
         console.error(err)
-        alert(err.response?.data?.error || 'Pravljenje testa nije uspelo.')
+        pageError.value = err.response?.data?.error || 'Pravljenje testa nije uspelo.'
       }
     }
 
@@ -90,7 +93,8 @@ export default {
       open_at,
       close_at,
       exam_mode,
-      show_correct_answers
+      show_correct_answers,
+      pageError
     }
   }
 }
@@ -99,6 +103,8 @@ export default {
 <template>
   <div class="container py-4">
     <PageHeader title="Napravi test" />
+
+    <div v-if="pageError" class="alert alert-danger">{{ pageError }}</div>
 
     <div class="card border-0 shadow-sm">
       <div class="card-body">

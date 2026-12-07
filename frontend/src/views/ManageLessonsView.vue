@@ -214,11 +214,14 @@ async function updateLesson() {
   }
 }
 
-async function removeLesson(id) {
+async function removeLesson(lesson) {
+  // isto pitanje kao na stranici Lekcije (LessonsView)
+  const confirmed = confirm(`Da li sigurno želiš da obrišeš lekciju „${lesson.title}“?`)
+  if (!confirmed) return
   error.value = ''
   msg.value = ''
   try {
-    await api.delete(`/lessons/${id}`)
+    await api.delete(`/lessons/${lesson.id}`)
     msg.value = 'Lekcija je obrisana.'
     await loadAll()
   } catch (e) {
@@ -390,7 +393,7 @@ onMounted(() => {
 
                       <button
                         class="btn btn-outline-danger btn-sm"
-                        @click="removeLesson(l.id)"
+                        @click="removeLesson(l)"
                       >
                         Obriši
                       </button>

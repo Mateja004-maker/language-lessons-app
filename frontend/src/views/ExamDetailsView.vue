@@ -16,6 +16,7 @@ import {
 } from '@/services/api'
 import { formatDbDate } from '@/services/explanationHelpers'
 import { bankQuestionEligibility } from '@/services/examAnswers'
+import { pointsLabel } from '@/services/points'
 
 export default {
   components: { PageHeader },
@@ -25,6 +26,8 @@ export default {
 
     const exam = ref(null)
     const loading = ref(true)
+    // greska pri uklanjanju pitanja ili objavljivanju (poruka na stranici, umesto alert())
+    const actionError = ref('')
 
     // Pitanja iz banke predmeta ovog testa (dodavanje postojecih pitanja u test)
     const areas = ref([])
@@ -163,11 +166,20 @@ export default {
     // Uklanja pitanje samo iz ovog testa - pitanje ostaje u banci (i vraca se
     // u listu za dodavanje). Ranije je ovde bio deleteQuestion, koji je za
     // pitanje vezano za test uvek vracao 409, pa dugme nije radilo.
-    const removeQuestion = async (id) => {
+    const removeQuestion = async (q) => {
+      const confirmed = confirm(
+        `Ukloniti pitanje iz ovog testa?
+
+"${q.question_text}"
+
+Pitanje ostaje u banci pitanja predmeta.`
+      )
+      if (!confirmed) return
+      actionError.value = ''
       try {
-        await removeQuestionFromExam(route.params.id, id)
+        await removeQuestionFromExam(route.params.id, q.id)
       } catch (err) {
-        alert(err.response?.data?.error || 'Uklanjanje pitanja iz testa nije uspelo.')
+        actionError.value = err.response?.data?.error || 'Uklanjanje pitanja iz testa nije uspelo.'
       }
       await loadExam()
     }
@@ -206,12 +218,13 @@ export default {
     }
 
     const publish = async () => {
+      actionError.value = ''
       try {
         await publishExam(route.params.id)
-        alert('Test je objavljen.')
-        router.push('/exams')
+        // poruka o uspehu se prikazuje na listi testova (?objavljen=<naziv>)
+        router.push({ path: '/exams', query: { objavljen: exam.value.title } })
       } catch (err) {
-        alert(err.response?.data?.error || 'Objavljivanje testa nije uspelo.')
+        actionError.value = err.response?.data?.error || 'Objavljivanje testa nije uspelo.'
       }
     }
 
@@ -258,6 +271,8 @@ export default {
       hiddenAddErrors,
       addSelectedToExam,
       removeQuestion,
+      actionError,
+      pointsLabel,
       publish,
       canPublish,
       savingShowAnswers,
@@ -436,7 +451,7 @@ export default {
                   {{ q.question_text }}
                   <span class="d-inline-flex flex-wrap gap-1 ms-2">
                     <span v-if="q.area_id" class="badge bg-secondary">{{ areaNameById[q.area_id] || 'Oblast' }}</span>
-                    <span class="badge bg-dark">{{ q.points }} pts</span>
+                    <span class="badge bg-dark">{{ pointsLabel(q.points) }}</span>
                     <span v-if="q.answer_count" class="badge bg-light text-dark border">{{ q.answer_count }} odgovora</span>
                     <span v-else-if="bankQuestionEligibility(q).kind === 'programming'" class="badge bg-light text-dark border">
                       Programski zadatak
@@ -487,7 +502,7 @@ export default {
               {{ q.question_text }}
             </h5>
 
-            <span class="badge bg-dark">{{ q.points }} pts</span>
+            <span class="badge bg-dark">{{ pointsLabel(q.points) }}</span>
           </div>
 
           <div v-if="q.question_type === 'open'" class="mt-2 text-muted small">
@@ -521,7 +536,7 @@ export default {
 
           <button
             v-if="!exam.is_published"
-            @click="removeQuestion(q.id)"
+            @click="removeQuestion(q)"
             class="btn btn-sm btn-outline-danger mt-2"
           >
             <i class="fa-solid fa-xmark me-1"></i>
@@ -531,6 +546,7 @@ export default {
       </div>
 
       <div class="mt-4">
+        <div v-if="actionError" class="alert alert-danger">{{ actionError }}</div>
         <button
           class="btn btn-primary w-100"
           :disabled="!canPublish || exam.is_published"

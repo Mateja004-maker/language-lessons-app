@@ -3,6 +3,7 @@
     <PageHeader title="Testovi" />
 
     <div v-if="error" class="alert alert-danger">{{ error }}</div>
+    <div v-if="publishedMsg" class="alert alert-success">{{ publishedMsg }}</div>
 
     <div v-if="loading" class="card border-0 shadow-sm">
       <div class="card-body">Učitavanje...</div>
@@ -260,6 +261,8 @@ export default {
       loading: true,
       role: localStorage.getItem('user_role'),
       error: '',
+      // posle objavljivanja (ExamDetailsView salje ?objavljen=<naziv testa>)
+      publishedMsg: this.$route.query.objavljen ? `Test „${this.$route.query.objavljen}“ je objavljen.` : '',
       // filter po predmetu (iz /api/subjects: ADMIN svi, nastavnik samo svoji)
       subjects: [],
       selectedSubject: ''

@@ -215,8 +215,8 @@ def run():
     ws = load_workbook(io.BytesIO(r.data)).active
     status_by_email = {row[1]: row[5] for row in ws.iter_rows(min_row=2, values_only=True)}
     e1, e2 = f"tmp-verify-{TAG}-s1@example.invalid", f"tmp-verify-{TAG}-s2@example.invalid"
-    record("Excel izvoz: status", "s1 Čeka ocenu, s2 Failed", f"{status_by_email.get(e1)}, {status_by_email.get(e2)}",
-           status_by_email.get(e1) == "Čeka ocenu" and status_by_email.get(e2) == "Failed")
+    record("Excel izvoz: status", "s1 Čeka ocenu, s2 Nije položeno", f"{status_by_email.get(e1)}, {status_by_email.get(e2)}",
+           status_by_email.get(e1) == "Čeka ocenu" and status_by_email.get(e2) == "Nije položeno")
 
     r = client.get(f"/api/my-results/{a1['id']}", headers=s1["headers"])
     qs = {q["question_id"]: q for q in body(r).get("questions", [])}

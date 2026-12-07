@@ -93,6 +93,9 @@ def get_db_connection():
     )
 
 # Funkcija za proveru role, ukoliko imamo nesto sto samo sme da radi admin/student/teacher
+ROLE_FORBIDDEN_MESSAGE = "Nemate pravo pristupa ovoj stranici ili radnji."
+
+
 def role_required(roles):
     def decorator(fn):
         @wraps(fn)
@@ -101,7 +104,7 @@ def role_required(roles):
             claims = get_jwt()
             role = claims.get("role")
             if role not in roles:
-                return jsonify({"error": "Forbidden"}), 403
+                return jsonify({"error": ROLE_FORBIDDEN_MESSAGE}), 403
             return fn(*args, **kwargs)
 
         return wrapper
@@ -5297,17 +5300,17 @@ def export_exam_results(exam_id):
 
         wb = Workbook()
         ws = wb.active
-        ws.title = "Exam Results"
+        ws.title = "Rezultati testa"
 
         ws.append([
             "Student",
-            "Email",
-            "Score",
-            "Total",
-            "Percentage",
-            "Passed / Failed",
-            "Tab Warnings",
-            "Submitted At"
+            "E-pošta",
+            "Poeni",
+            "Ukupno poena",
+            "Procenat",
+            "Status",
+            "Upozorenja (napuštanje stranice)",
+            "Predato"
         ])
 
         for r in results:
@@ -5318,7 +5321,8 @@ def export_exam_results(exam_id):
             if r.get("needs_grading"):
                 passed_status = "Čeka ocenu"
             else:
-                passed_status = "Passed" if total > 0 and score >= total * 0.5 else "Failed"
+                # isto kao frontend/src/services/resultStatus.js
+                passed_status = "Položeno" if total > 0 and score >= total * 0.5 else "Nije položeno"
 
             ws.append([
                 r["display_name"],
@@ -5346,7 +5350,7 @@ def export_exam_results(exam_id):
         wb.save(output)
         output.seek(0)
 
-        filename = f"exam_{exam_id}_results.xlsx"
+        filename = f"test_{exam_id}_rezultati.xlsx"
 
         return send_file(
             output,

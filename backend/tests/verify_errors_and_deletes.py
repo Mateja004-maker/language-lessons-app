@@ -8,9 +8,11 @@ Kroz app.test_client() nad bazom iz backend/.env:
    tekst izuzetka ide u log servera; /api/db-health bez prijave ne otkriva detalje;
 5. brisanje korisnika koji ima AI ocene ili pregledane AI predloge: 409 sa porukom na
    srpskom, korisnik ostaje;
-6. brisanje lekcije i korisnika brise i redove u favorite_lessons i lesson_progress.
+6. brisanje lekcije i korisnika brise i redove u favorite_lessons i lesson_progress;
+7. tekst na srpskom: odgovor role_required (403) i Excel izvoz rezultata (naslovi, list).
 Privremeni podaci se brisu na kraju; broj redova se poredi pre i posle.
 """
+import io
 import json
 import logging
 import os
@@ -20,17 +22,18 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from flask_jwt_extended import create_access_token  # noqa: E402
+from openpyxl import load_workbook  # noqa: E402
 
 import app as app_module  # noqa: E402
 from app import app, get_db_connection  # noqa: E402
 
 ROLE_IDS = {"ADMIN": 1, "TEACHER": 2, "STUDENT": 3}
 COUNTED_TABLES = ("users", "subjects", "lessons", "favorite_lessons", "lesson_progress", "teacher_subjects",
-                  "ai_generation_runs", "ai_generated_artifacts", "ai_evaluations")
+                  "ai_generation_runs", "ai_generated_artifacts", "ai_evaluations", "exams")
 SECRET = "TAJNI-DETALJ-IZUZETKA"
 
 TAG = uuid.uuid4().hex[:6]
-created = {"users": [], "subjects": [], "lessons": [], "runs": [], "artifacts": [], "evaluations": []}
+created = {"users": [], "subjects": [], "lessons": [], "runs": [], "artifacts": [], "evaluations": [], "exams": []}
 results = []
 
 
@@ -194,10 +197,30 @@ def run():
     gone = db_one("SELECT COUNT(*) AS n FROM users WHERE id = %s", (other["id"],))["n"]
     record("korisnik je obrisan", "0", str(gone), gone == 0)
 
+    # --- 7. tekst na srpskom ---
+    r = client.get("/api/users", headers=student["headers"])
+    message = (r.get_json(silent=True) or {}).get("error")
+    record("pogresna uloga (role_required)", "403 + srpska poruka", f"{r.status_code} {message}",
+           r.status_code == 403 and message == app_module.ROLE_FORBIDDEN_MESSAGE and "Forbidden" not in r.get_data(as_text=True))
+    exam = db_exec("INSERT INTO exams (title, subject_id, level, duration_minutes, is_published, created_by) "
+                   "VALUES (%s, %s, '', 30, 1, %s)", (f"tmp-verify ed {TAG}", subject, admin["id"]))
+    created["exams"].append(exam)
+    r = client.get(f"/api/exams/{exam}/results/export", headers=admin["headers"])
+    ws = load_workbook(io.BytesIO(r.data)).active
+    header = [c.value for c in ws[1]]
+    expected = ["Student", "E-pošta", "Poeni", "Ukupno poena", "Procenat", "Status",
+                "Upozorenja (napuštanje stranice)", "Predato"]
+    record("Excel izvoz: naslovi kolona", str(expected), str(header), header == expected)
+    record("Excel izvoz: naziv lista", "Rezultati testa", ws.title, ws.title == "Rezultati testa")
+    disposition = r.headers.get("Content-Disposition", "")
+    record("Excel izvoz: ime fajla", f"test_{exam}_rezultati.xlsx", disposition, f"test_{exam}_rezultati.xlsx" in disposition)
+
 
 def cleanup():
     def ph(ids):
         return ",".join(["%s"] * len(ids))
+    if created["exams"]:
+        db_exec(f"DELETE FROM exams WHERE id IN ({ph(created['exams'])})", created["exams"])
     if created["evaluations"]:
         db_exec(f"DELETE FROM ai_evaluations WHERE id IN ({ph(created['evaluations'])})", created["evaluations"])
     if created["artifacts"]:

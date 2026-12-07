@@ -17,6 +17,8 @@ export default {
     const exam = ref(null)
     const stats = ref(null)
     const statsError = ref('')
+    // greska pri ucitavanju ili izvozu (poruka na stranici, umesto alert())
+    const pageError = ref('')
 
     // Analiza po pitanjima se ucitava odvojeno: ako ne uspe, tabela rezultata ostaje.
     const loadStats = async () => {
@@ -38,7 +40,7 @@ export default {
         results.value = res.data
       } catch (err) {
         console.error(err)
-        alert('Učitavanje rezultata nije uspelo.')
+        pageError.value = 'Učitavanje rezultata nije uspelo.'
       } finally {
         loading.value = false
       }
@@ -70,7 +72,7 @@ export default {
         window.URL.revokeObjectURL(url)
       } catch (err) {
         console.error(err)
-        alert('Izvoz rezultata nije uspeo.')
+        pageError.value = 'Izvoz rezultata nije uspeo.'
       } finally {
         exporting.value = false
       }
@@ -82,6 +84,7 @@ export default {
     })
 
     return {
+      pageError,
       results,
       loading,
       exporting,
@@ -121,6 +124,8 @@ export default {
         {{ exporting ? 'Izvoz u toku...' : 'Izvezi u Excel' }}
       </button>
     </PageHeader>
+
+    <div v-if="pageError" class="alert alert-danger">{{ pageError }}</div>
 
     <div v-if="loading" class="card border-0 shadow-sm">
       <div class="card-body">
