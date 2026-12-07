@@ -161,6 +161,20 @@ def run():
            flags == {q_mc: None, q_open: None, q_prog: True} and student_q.get(q_prog, {}).get("question_type") == "programming"
            and not leaked)
 
+    # banka -> dodavanje u test -> objavljivanje (ExamDetailsView nudi pitanje na osnovu ovih polja)
+    r = client.get(f"/api/subjects/{subj}/questions", headers=teacher["headers"])
+    bank = {q["id"]: q for q in (r.get_json() or [])} if r.status_code == 200 else {}
+    got = {qid: (bank.get(qid, {}).get("answer_count"), bank.get(qid, {}).get("test_case_count"),
+                 bank.get(qid, {}).get("has_reference_solution")) for qid in (q_prog, q_prog_noref)}
+    record("banka: polja za izbor programskog zadatka", "prog (0, 2, True), bez resenja (0, 1, False)", str(got),
+           got == {q_prog: (0, 2, True), q_prog_noref: (0, 1, False)})
+    exam_bank = make_exam(subj, teacher["id"], [q_mc])
+    r = client.post(f"/api/exams/{exam_bank}/questions/{q_prog}", headers=teacher["headers"], json={"order_no": 2})
+    r_pub = client.put(f"/api/exams/{exam_bank}/publish", headers=teacher["headers"])
+    record("banka: programski zadatak dodat u test i test objavljen", "201, 200",
+           f"{r.status_code} {body(r).get('error')}, {r_pub.status_code} {body(r_pub).get('error')}",
+           r.status_code == 201 and r_pub.status_code == 200)
+
     def submit(student, answers=None, text_answers=None, languages=None):
         payload = {"answers": {str(k): v for k, v in (answers or {}).items()}}
         if text_answers is not None:

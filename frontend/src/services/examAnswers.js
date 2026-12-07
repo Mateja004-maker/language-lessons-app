@@ -46,3 +46,22 @@ export function distributionBars(distribution = []) {
     pct: total ? Math.round(((Number(d.count) || 0) / total) * 100) : 0
   }))
 }
+
+// Da li pitanje iz banke moze u test (ExamDetailsView, dodavanje iz banke).
+// Ista pravila kao objavljivanje testa (backend PUT /api/exams/<id>/publish):
+// - MC: bar 2 ponudjena odgovora (jedan ponudjen odgovor ne moze);
+// - programski zadatak (test primeri, bez ponudjenih odgovora): samo sa referentnim resenjem;
+// - otvoreno pitanje (bez ponudjenih odgovora i test primera): uvek.
+// Vraca { ok, kind, reason }; reason je tekst za poruku ispod liste kad ok = false.
+export function bankQuestionEligibility(q = {}) {
+  const answers = Number(q.answer_count) || 0
+  const testCases = Number(q.test_case_count) || 0
+  if (answers >= 2) return { ok: true, kind: 'mc', reason: '' }
+  if (answers === 1) return { ok: false, kind: 'mc', reason: 'ima samo jedan ponuđeni odgovor (potrebna su bar dva)' }
+  if (testCases > 0) {
+    return q.has_reference_solution
+      ? { ok: true, kind: 'programming', reason: '' }
+      : { ok: false, kind: 'programming', reason: 'programski zadatak bez referentnog rešenja' }
+  }
+  return { ok: true, kind: 'open', reason: '' }
+}

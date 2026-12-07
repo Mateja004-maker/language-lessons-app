@@ -15,6 +15,7 @@ import {
   MISTRAL_ENABLED
 } from '@/services/api'
 import { formatDbDate } from '@/services/explanationHelpers'
+import { bankQuestionEligibility } from '@/services/examAnswers'
 
 export default {
   components: { PageHeader },
@@ -41,16 +42,18 @@ export default {
       new Set((exam.value?.questions || []).map(q => q.id))
     )
 
-    // U test mogu MC pitanja (bar 2 odgovora) i otvorena pitanja (bez ponudjenih
-    // odgovora i bez test primera; student upisuje tekst, nastavnik ocenjuje).
-    // Programski zadaci (test primeri) i MC sa jednim odgovorom jos ne mogu.
-    const canBeInExam = (q) => q.answer_count >= 2 || (q.answer_count === 0 && !q.test_case_count)
+    // U test mogu MC pitanja (bar 2 odgovora), otvorena pitanja i programski zadaci sa
+    // referentnim resenjem (bankQuestionEligibility, ista pravila kao objavljivanje).
     const availableBankQuestions = computed(() =>
-      bankQuestions.value.filter(q => canBeInExam(q) && !examQuestionIds.value.has(q.id))
+      bankQuestions.value.filter(q => bankQuestionEligibility(q).ok && !examQuestionIds.value.has(q.id))
     )
 
-    const hiddenOpenCount = computed(() =>
-      bankQuestions.value.filter(q => !canBeInExam(q) && !examQuestionIds.value.has(q.id)).length
+    // pitanja koja ne mogu u test, sa razlogom (poruka ispod liste)
+    const hiddenBankQuestions = computed(() =>
+      bankQuestions.value
+        .filter(q => !examQuestionIds.value.has(q.id))
+        .map(q => ({ id: q.id, text: q.question_text, ...bankQuestionEligibility(q) }))
+        .filter(q => !q.ok)
     )
 
     const loadAreas = async () => {
@@ -246,7 +249,8 @@ export default {
       selectedBankIds,
       areaNameById,
       availableBankQuestions,
-      hiddenOpenCount,
+      hiddenBankQuestions,
+      bankQuestionEligibility,
       onAreaChange,
       adding,
       addErrors,
@@ -434,6 +438,9 @@ export default {
                     <span v-if="q.area_id" class="badge bg-secondary">{{ areaNameById[q.area_id] || 'Oblast' }}</span>
                     <span class="badge bg-dark">{{ q.points }} pts</span>
                     <span v-if="q.answer_count" class="badge bg-light text-dark border">{{ q.answer_count }} odgovora</span>
+                    <span v-else-if="bankQuestionEligibility(q).kind === 'programming'" class="badge bg-light text-dark border">
+                      Programski zadatak
+                    </span>
                     <span v-else class="badge bg-light text-dark border">Otvoreno pitanje</span>
                   </span>
                 </label>
@@ -444,8 +451,13 @@ export default {
               </div>
             </div>
 
-            <div v-if="hiddenOpenCount" class="form-text mt-2">
-              {{ hiddenOpenCount }} pitanja nije prikazano: programski zadaci i pitanja sa samo jednim ponuđenim odgovorom još ne mogu u test.
+            <div v-if="hiddenBankQuestions.length" class="form-text mt-2">
+              Ne mogu u test ({{ hiddenBankQuestions.length }}):
+              <ul class="mb-0 mt-1">
+                <li v-for="h in hiddenBankQuestions" :key="h.id">
+                  {{ h.text.length > 80 ? h.text.slice(0, 80) + '…' : h.text }} – {{ h.reason }}
+                </li>
+              </ul>
             </div>
 
             <button

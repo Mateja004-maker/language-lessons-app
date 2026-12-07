@@ -52,3 +52,21 @@ test('raspodela poena: procenti od ocenjenih odgovora', () => {
   assert.deepEqual(bars.map((b) => b.pct), [25, 0, 75])
   assert.deepEqual(distributionBars([{ points: 0, count: 0 }]).map((b) => b.pct), [0])
 })
+
+test('banka pitanja: sta moze u test (isto kao objavljivanje)', async () => {
+  const { bankQuestionEligibility } = await import('../src/services/examAnswers.js')
+  const ok = (q) => bankQuestionEligibility(q).ok
+  assert.equal(ok({ answer_count: 2, test_case_count: 0 }), true) // MC
+  assert.equal(ok({ answer_count: 0, test_case_count: 0 }), true) // otvoreno
+  assert.equal(ok({ answer_count: 0, test_case_count: 0, has_reference_solution: true }), true) // otvoreno sa ref. odgovorom
+  // programski zadatak sa referentnim resenjem sada moze (ranije je bio sakriven)
+  assert.deepEqual(bankQuestionEligibility({ answer_count: 0, test_case_count: 1, has_reference_solution: true }),
+    { ok: true, kind: 'programming', reason: '' })
+  const noRef = bankQuestionEligibility({ answer_count: 0, test_case_count: 3, has_reference_solution: false })
+  assert.equal(noRef.ok, false)
+  assert.match(noRef.reason, /bez referentnog rešenja/)
+  const one = bankQuestionEligibility({ answer_count: 1, test_case_count: 0 })
+  assert.equal(one.ok, false)
+  assert.match(one.reason, /jedan ponuđeni odgovor/)
+  assert.equal(bankQuestionEligibility().ok, true) // bez podataka = otvoreno, ne puca
+})
