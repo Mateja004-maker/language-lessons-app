@@ -4123,6 +4123,107 @@ def get_exam_results(exam_id):
         return jsonify({"error": str(e)}), 500
     
 
+@app.get("/api/exams/<int:exam_id>/question-stats") #analiza po pitanjima (samo citanje)
+@role_required(["TEACHER", "ADMIN"])
+def get_exam_question_stats(exam_id):
+    """Po pitanju testa, samo nad COMPLETED pokusajima:
+    - attempts: broj predatih pokusaja testa (isti za sva pitanja);
+    - answered / correct: broj odgovorenih i tacnih (is_correct upisan pri predaji);
+    - correct_pct: correct / attempts * 100 (neodgovoreno se racuna kao netacno),
+      None kad nema pokusaja;
+    - answers: raspodela izabranih odgovora (is_correct = trenutno stanje odgovora);
+    - most_common_wrong: najcesce izabran netacan odgovor (pri istom broju manji id),
+      None ako niko nije izabrao netacan odgovor."""
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            cursor.execute("SELECT id, subject_id FROM exams WHERE id = %s", (exam_id,))
+            exam_row = cursor.fetchone()
+            if not exam_row:
+                return jsonify({"error": "Exam not found"}), 404
+
+            if get_jwt().get("role") == "TEACHER" and not user_has_subject(
+                    int(get_jwt_identity()), exam_row["subject_id"], "TEACHER"):
+                return jsonify({"error": "You can view results only for your assigned subjects"}), 403
+
+            cursor.execute("""
+                SELECT COUNT(*) AS n FROM exam_attempts
+                WHERE exam_id = %s AND status = 'COMPLETED'
+            """, (exam_id,))
+            attempts = cursor.fetchone()["n"]
+
+            cursor.execute("""
+                SELECT etq.question_id, etq.order_no, eq.question_text, eq.points
+                FROM exam_test_questions etq
+                JOIN exam_questions eq ON eq.id = etq.question_id
+                WHERE etq.exam_id = %s
+                ORDER BY etq.order_no ASC, etq.question_id ASC
+            """, (exam_id,))
+            questions = cursor.fetchall()
+
+            cursor.execute("""
+                SELECT eaa.question_id,
+                       COUNT(*) AS answered,
+                       COALESCE(SUM(eaa.is_correct = 1), 0) AS correct
+                FROM exam_attempt_answers eaa
+                JOIN exam_attempts ea ON ea.id = eaa.attempt_id
+                WHERE ea.exam_id = %s AND ea.status = 'COMPLETED'
+                GROUP BY eaa.question_id
+            """, (exam_id,))
+            counts_by_question = {row["question_id"]: row for row in cursor.fetchall()}
+
+            cursor.execute("""
+                SELECT a.id AS answer_id, a.question_id, a.answer_text, a.is_correct,
+                       COUNT(ea.id) AS chosen
+                FROM exam_test_questions etq
+                JOIN exam_answers a ON a.question_id = etq.question_id
+                LEFT JOIN exam_attempt_answers eaa ON eaa.answer_id = a.id
+                LEFT JOIN exam_attempts ea
+                       ON ea.id = eaa.attempt_id AND ea.exam_id = etq.exam_id AND ea.status = 'COMPLETED'
+                WHERE etq.exam_id = %s
+                GROUP BY a.id, a.question_id, a.answer_text, a.is_correct
+                ORDER BY a.id ASC
+            """, (exam_id,))
+            answers_by_question = {}
+            for row in cursor.fetchall():
+                answers_by_question.setdefault(row["question_id"], []).append({
+                    "answer_id": row["answer_id"],
+                    "answer_text": row["answer_text"],
+                    "is_correct": bool(row["is_correct"]),
+                    "chosen": int(row["chosen"]),
+                })
+        finally:
+            cursor.close()
+            conn.close()
+
+        result = []
+        for q in questions:
+            counts_row = counts_by_question.get(q["question_id"]) or {}
+            answered = int(counts_row.get("answered") or 0)
+            correct = int(counts_row.get("correct") or 0)
+            answers = answers_by_question.get(q["question_id"], [])
+            wrong = [a for a in answers if not a["is_correct"] and a["chosen"] > 0]
+            most_common_wrong = max(wrong, key=lambda a: (a["chosen"], -a["answer_id"])) if wrong else None
+            result.append({
+                "question_id": q["question_id"],
+                "order_no": q["order_no"],
+                "question_text": q["question_text"],
+                "points": q["points"],
+                "attempts": attempts,
+                "answered": answered,
+                "correct": correct,
+                "correct_pct": round(correct / attempts * 100, 1) if attempts else None,
+                "answers": answers,
+                "most_common_wrong": most_common_wrong,
+            })
+
+        return jsonify({"exam_id": exam_id, "attempts": attempts, "questions": result}), 200
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
 @app.get("/api/exams/<int:exam_id>/results/export") #export u excel
 @role_required(["TEACHER", "ADMIN"])
 def export_exam_results(exam_id):

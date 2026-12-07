@@ -2,7 +2,7 @@
 import PageHeader from '@/components/PageHeader.vue'
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { getExamResults, exportExamResults, getExamDetails } from '@/services/api'
+import { getExamResults, exportExamResults, getExamDetails, getExamQuestionStats } from '@/services/api'
 
 export default {
   components: { PageHeader },
@@ -12,6 +12,19 @@ export default {
     const loading = ref(true)
     const exporting = ref(false)
     const exam = ref(null)
+    const stats = ref(null)
+    const statsError = ref('')
+
+    // Analiza po pitanjima se ucitava odvojeno: ako ne uspe, tabela rezultata ostaje.
+    const loadStats = async () => {
+      try {
+        const res = await getExamQuestionStats(route.params.id)
+        stats.value = res.data
+      } catch (err) {
+        console.error(err)
+        statsError.value = err.response?.data?.error || 'Učitavanje analize po pitanjima nije uspelo.'
+      }
+    }
 
     const loadResults = async () => {
       try {
@@ -27,6 +40,9 @@ export default {
         loading.value = false
       }
     }
+
+    // procenat tacnih: zelena od 70%, jantarna od 40%, inace crvena
+    const pctClass = (pct) => (pct >= 70 ? 'bg-success' : pct >= 40 ? 'bg-warning text-dark' : 'bg-danger')
 
     const handleExport = async () => {
       try {
@@ -51,14 +67,20 @@ export default {
       }
     }
 
-    onMounted(loadResults)
+    onMounted(() => {
+      loadResults()
+      loadStats()
+    })
 
     return {
       results,
       loading,
       exporting,
       handleExport,
-      exam
+      exam,
+      stats,
+      statsError,
+      pctClass
     }
   }
 }
@@ -138,9 +160,110 @@ export default {
           </tbody>
         </table>
       </div>
+
+      <!-- Analiza po pitanjima: samo predati (COMPLETED) pokusaji -->
+      <div class="table-toolbar mt-5">
+        <h2 class="section-title mb-0">
+          <i class="fa-solid fa-chart-column me-2"></i>
+          Analiza po pitanjima
+        </h2>
+        <span v-if="stats && stats.attempts" class="text-muted small">
+          Predatih pokušaja: {{ stats.attempts }}
+        </span>
+      </div>
+
+      <div v-if="statsError" class="alert alert-danger">
+        {{ statsError }}
+      </div>
+
+      <div v-else-if="!stats" class="card border-0 shadow-sm">
+        <div class="card-body">
+          <i class="fa-solid fa-spinner fa-spin me-2"></i>
+          Učitavanje...
+        </div>
+      </div>
+
+      <div v-else-if="!stats.attempts || !stats.questions.length" class="table-container">
+        <div class="empty-state">
+          <i class="fa-solid fa-chart-column fa-2x mb-3 d-block"></i>
+          <h5>Još nema podataka za analizu</h5>
+          <p class="mb-0">
+            {{ stats.questions.length ? 'Analiza se prikazuje kada bar jedan student preda test.' : 'Test nema pitanja.' }}
+          </p>
+        </div>
+      </div>
+
+      <div v-else class="table-container">
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Pitanje</th>
+                <th class="text-end">Odgovorilo</th>
+                <th class="text-end">Tačno</th>
+                <th>% tačnih</th>
+                <th>Raspodela odgovora</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              <tr v-for="(q, index) in stats.questions" :key="q.question_id">
+                <td class="text-muted">{{ index + 1 }}</td>
+                <td class="question-cell">{{ q.question_text }}</td>
+                <td class="text-end">{{ q.answered }} / {{ q.attempts }}</td>
+                <td class="text-end fw-semibold">{{ q.correct }}</td>
+                <td>
+                  <span class="badge" :class="pctClass(q.correct_pct)">
+                    {{ q.correct_pct }}%
+                  </span>
+                </td>
+                <td class="distribution-cell">
+                  <div v-if="!q.answers.length" class="text-muted small">Pitanje nema ponuđene odgovore.</div>
+                  <div
+                    v-for="a in q.answers"
+                    :key="a.answer_id"
+                    class="distribution-row small"
+                    :class="{ 'fw-semibold': a.is_correct }"
+                  >
+                    <i
+                      class="fa-solid me-1"
+                      :class="a.is_correct ? 'fa-check text-success' : q.most_common_wrong?.answer_id === a.answer_id ? 'fa-triangle-exclamation text-danger' : 'fa-minus text-muted'"
+                      :title="a.is_correct ? 'Tačan odgovor' : q.most_common_wrong?.answer_id === a.answer_id ? 'Najčešći pogrešan odgovor' : ''"
+                    ></i>
+                    <span class="distribution-text">{{ a.answer_text }}</span>
+                    <span class="text-muted ms-auto ps-2">{{ a.chosen }}</span>
+                  </div>
+                  <div v-if="q.most_common_wrong" class="small text-danger mt-1">
+                    Najčešći pogrešan: {{ q.most_common_wrong.answer_text }} ({{ q.most_common_wrong.chosen }})
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.question-cell {
+  min-width: 220px;
+  max-width: 380px;
+  white-space: pre-line;
+}
+
+.distribution-cell {
+  min-width: 240px;
+}
+
+.distribution-row {
+  display: flex;
+  align-items: baseline;
+}
+
+.distribution-text {
+  overflow-wrap: anywhere;
+}
 </style>

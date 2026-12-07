@@ -77,6 +77,10 @@ export const submitExam = (examId, data) =>
 export const getExamResults = (examId) =>
   api.get(`/exams/${examId}/results`)
 
+// analiza po pitanjima (samo COMPLETED pokusaji)
+export const getExamQuestionStats = (examId) =>
+  api.get(`/exams/${examId}/question-stats`)
+
 export const getMyResults = () =>
   api.get('/my-results')
 
